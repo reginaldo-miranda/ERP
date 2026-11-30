@@ -1,5 +1,6 @@
 using ERP.Application.Fiscal.DTOs;
 using ERP.Domain.Core.Entities.Fiscal;
+using ERP.Domain.Core.Enums;
 
 namespace ERP.Application.Fiscal.Common;
 
@@ -66,5 +67,32 @@ public interface IFiscalService
     /// </summary>
     Task<ConsultaStatusSefazResultDto> ConsultarStatusSefazAsync(
         int empresaId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Baixa o PDF do DANFE diretamente do provedor fiscal externo (quando suportado).
+    /// Retorna null se não disponível, permitindo fallback para geração local.
+    /// </summary>
+    Task<byte[]?> BaixarDanfePdfAsync(
+        string chaveAcesso,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Inutiliza uma faixa de numeração fiscal junto à SEFAZ.
+    /// </summary>
+    Task<InutilizacaoFiscalResultDto> InutilizarNumeracaoAsync(
+        int empresaId,
+        ModeloDocumentoFiscal modelo,
+        int serie,
+        int numeroInicial,
+        int numeroFinal,
+        string justificativa,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retenta a autorização na SEFAZ de uma nota emitida em contingência offline.
+    /// </summary>
+    Task<RetentativaContingenciaResultDto> RetentarContingenciaAsync(
+        NotaFiscal notaFiscal,
         CancellationToken cancellationToken = default);
 }

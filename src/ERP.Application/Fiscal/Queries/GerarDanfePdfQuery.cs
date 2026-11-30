@@ -17,13 +17,16 @@ public class GerarDanfePdfQueryHandler : IRequestHandler<GerarDanfePdfQuery, byt
 {
     private readonly IApplicationDbContext _context;
     private readonly ICurrentEmpresaService _currentEmpresaService;
+    private readonly Common.IFiscalService _fiscalService;
 
     public GerarDanfePdfQueryHandler(
         IApplicationDbContext context,
-        ICurrentEmpresaService currentEmpresaService)
+        ICurrentEmpresaService currentEmpresaService,
+        Common.IFiscalService fiscalService)
     {
         _context = context;
         _currentEmpresaService = currentEmpresaService;
+        _fiscalService = fiscalService;
     }
 
     public async Task<byte[]> Handle(GerarDanfePdfQuery request, CancellationToken cancellationToken)
@@ -37,6 +40,16 @@ public class GerarDanfePdfQueryHandler : IRequestHandler<GerarDanfePdfQuery, byt
             .Include(n => n.Itens)
             .FirstOrDefaultAsync(n => n.Id == request.Id && n.EmpresaId == empresaId, cancellationToken)
             ?? throw new KeyNotFoundException($"Nota Fiscal #{request.Id} não encontrada.");
+
+        if (!string.IsNullOrWhiteSpace(nota.ChaveAcesso) &&
+            (nota.Status == StatusNotaFiscal.Autorizada || nota.Status == StatusNotaFiscal.Assinada))
+        {
+            var pdfExterno = await _fiscalService.BaixarDanfePdfAsync(nota.ChaveAcesso, cancellationToken);
+            if (pdfExterno is { Length: > 0 })
+            {
+                return pdfExterno;
+            }
+        }
 
         var empresa = await _context.Empresas.AsNoTracking()
             .FirstOrDefaultAsync(e => e.Id == empresaId, cancellationToken)

@@ -1,0 +1,178 @@
+@page "/marketplaces/pedidos"
+@using ERP.Application.Common.Interfaces
+@using ERP.Application.Marketplaces
+@using ERP.Application.Marketplaces.DTOs
+@inject IMarketplaceIntegracaoService MarketplaceService
+@inject ICurrentEmpresaService CurrentEmpresaService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Pedidos Marketplace - ERP</PageTitle>
+
+<div class="d-flex justify-space-between align-center mb-4">
+    <div>
+        <MudText Typo="Typo.h5" Class="font-weight-bold">
+            <MudIcon Icon="@Icons.Material.Filled.ShoppingBag" Class="mr-2" />
+            Pedidos dos Marketplaces
+        </MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary">
+            Sincronize pedidos dos canais conectados e importe para o módulo de Vendas do ERP sem duplicidade.
+        </MudText>
+    </div>
+    <div>
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh"
+                   OnClick="CarregarAsync" Disabled="_carregando" Class="mr-2">
+            Atualizar
+        </MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.CloudDownload"
+                   OnClick="SincronizarEImportarAsync" Disabled="_processando || string.IsNullOrWhiteSpace(_conexaoSelecionada)">
+            Sincronizar &amp; Importar
+        </MudButton>
+    </div>
+</div>
+
+@if (_carregando)
+{
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-4" />
+}
+
+@if (_conexoes.Count > 0)
+{
+    <MudPaper Class="pa-4 mb-4" Elevation="1">
+        <MudGrid>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="string" @bind-Value="_conexaoSelecionada" Label="Conexão para Sincronizar" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var conn in _conexoes)
+                    {
+                        <MudSelectItem Value="@conn.Id">@($"{conn.Channel} — {conn.AccountLabel}")</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
+}
+
+<MudTable Items="_pedidos" Hover="true" Dense="true" Striped="true">
+    <HeaderContent>
+        <MudTh>Canal</MudTh>
+        <MudTh>Pedido Externo</MudTh>
+        <MudTh>Comprador</MudTh>
+        <MudTh>Data</MudTh>
+        <MudTh>Total</MudTh>
+        <MudTh>Status Canal</MudTh>
+        <MudTh>ERP Vendas</MudTh>
+        <MudTh>Ações</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Canal"><b>@context.Channel</b></MudTd>
+        <MudTd DataLabel="Pedido Externo">@context.ExternalOrderId</MudTd>
+        <MudTd DataLabel="Comprador">@(context.BuyerData?.Name ?? "-")</MudTd>
+        <MudTd DataLabel="Data">@context.PlacedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</MudTd>
+        <MudTd DataLabel="Total">@context.TotalAmount.ToString("C2")</MudTd>
+        <MudTd DataLabel="Status">
+            <MudChip T="string" Size="Size.Small" Color="Color.Info">@context.Status</MudChip>
+        </MudTd>
+        <MudTd DataLabel="ERP Vendas">
+            @if (context.JaImportadoNoErp)
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Success">Importado (#@context.PedidoVendaId)</MudChip>
+            }
+            else
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Warning">Não importado</MudChip>
+            }
+        </MudTd>
+        <MudTd DataLabel="Ações">
+            <MudTooltip Text="Enviar código de rastreio">
+                <MudIconButton Icon="@Icons.Material.Filled.LocalShipping" Size="Size.Small" Color="Color.Primary"
+                               OnClick="() => AbrirEnviarRastreioAsync(context)" />
+            </MudTooltip>
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <MudText Typo="Typo.body2" Class="pa-4">Nenhum pedido encontrado no hub para esta empresa.</MudText>
+    </NoRecordsContent>
+</MudTable>
+
+@code {
+    [SupplyParameterFromQuery(Name = "connectionId")]
+    public string? ConnectionIdQuery { get; set; }
+
+    private int? _empresaId;
+    private bool _carregando;
+    private bool _processando;
+    private string? _conexaoSelecionada;
+
+    private List<MarketplaceConnectionDto> _conexoes = new();
+    private List<MarketplaceOrderDto> _pedidos = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _empresaId = CurrentEmpresaService.EmpresaId;
+        await CarregarAsync();
+    }
+
+    private async Task CarregarAsync()
+    {
+        if (_empresaId == null) return;
+        _carregando = true;
+        try
+        {
+            _conexoes = await MarketplaceService.ListarConexoesAsync(_empresaId.Value);
+            if (!string.IsNullOrWhiteSpace(ConnectionIdQuery))
+                _conexaoSelecionada = ConnectionIdQuery;
+            else if (_conexoes.Count > 0 && string.IsNullOrWhiteSpace(_conexaoSelecionada))
+                _conexaoSelecionada = _conexoes[0].Id;
+
+            _pedidos = await MarketplaceService.ListarPedidosHubAsync(_empresaId.Value);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar pedidos: {ex.Message}", Severity.Warning);
+        }
+        finally
+        {
+            _carregando = false;
+        }
+    }
+
+    private async Task SincronizarEImportarAsync()
+    {
+        if (_empresaId == null || string.IsNullOrWhiteSpace(_conexaoSelecionada)) return;
+        _processando = true;
+        try
+        {
+            var res = await MarketplaceService.SincronizarEImportarPedidosAsync(_empresaId.Value, _conexaoSelecionada);
+            Snackbar.Add(
+                $"Sincronizados: {res.SincronizadosDaApi} | Importados no ERP: {res.ImportadosNoErp} | Já existentes: {res.IgnoradosDuplicados}",
+                Severity.Success);
+            await CarregarAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _processando = false;
+        }
+    }
+
+    private async Task AbrirEnviarRastreioAsync(MarketplaceOrderDto order)
+    {
+        if (_empresaId == null) return;
+        var parameters = new DialogParameters<EnviarRastreioDialog>
+        {
+            { x => x.EmpresaId, _empresaId.Value },
+            { x => x.ConnectionId, order.ConnectionId },
+            { x => x.ExternalOrderId, order.ExternalOrderId },
+            { x => x.Channel, order.Channel }
+        };
+        var dialog = await DialogService.ShowAsync<EnviarRastreioDialog>("Enviar Rastreio", parameters);
+        var result = await dialog.Result;
+        if (result != null && !result.Canceled)
+        {
+            await CarregarAsync();
+        }
+    }
+}

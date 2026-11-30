@@ -30,6 +30,8 @@ services:
       - ASPNETCORE_URLS=http://0.0.0.0:5000
       - DOTNET_USE_POLLING_FILE_WATCHER=1
       - ConnectionStrings__DefaultConnection=Host=erp-db;Port=5432;Database=erp_db;Username=erp_user;Password=erp_P@ssw0rd_2026
+      - ApiIntegracoes__BaseUrl=http://host.docker.internal:3000
+      - ApiNfe__BaseUrl=http://host.docker.internal:3333
     ports:
       - "5219:5000"
     volumes:

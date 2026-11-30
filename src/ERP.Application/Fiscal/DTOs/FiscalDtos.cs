@@ -391,4 +391,25 @@ public class ConsultaStatusSefazResultDto
     public DateTime DataConsulta { get; set; } = DateTime.UtcNow;
 }
 
+public class InutilizacaoFiscalResultDto
+{
+    public bool Sucesso { get; set; }
+    public string Mensagem { get; set; } = string.Empty;
+    public string? Protocolo { get; set; }
+    public int CodigoStatus { get; set; }
+    public string MotivoStatus { get; set; } = string.Empty;
+    public int NotasLocaisAtualizadas { get; set; }
+}
+
+public class RetentativaContingenciaResultDto
+{
+    public bool Sucesso { get; set; }
+    public bool Autorizada { get; set; }
+    public int NotaFiscalId { get; set; }
+    public string? Protocolo { get; set; }
+    public int CodigoStatus { get; set; }
+    public string MotivoStatus { get; set; } = string.Empty;
+    public string Mensagem { get; set; } = string.Empty;
+}
+
 #endregion

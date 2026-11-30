@@ -1,0 +1,226 @@
+@page "/marketplaces/catalogo"
+@using ERP.Application.Common.Interfaces
+@using ERP.Application.Marketplaces
+@using ERP.Application.Marketplaces.DTOs
+@using Microsoft.EntityFrameworkCore
+@inject IMarketplaceIntegracaoService MarketplaceService
+@inject ICurrentEmpresaService CurrentEmpresaService
+@inject IApplicationDbContext Context
+@inject ISnackbar Snackbar
+
+<PageTitle>Catálogo & Estoque Marketplace - ERP</PageTitle>
+
+<div class="d-flex justify-space-between align-center mb-4">
+    <div>
+        <MudText Typo="Typo.h5" Class="font-weight-bold">
+            <MudIcon Icon="@Icons.Material.Filled.Inventory2" Class="mr-2" />
+            Catálogo &amp; Estoque Marketplace
+        </MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary">
+            Publique produtos do ERP ou sincronize estoque para os anúncios vinculados por SKU.
+        </MudText>
+    </div>
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" OnClick="CarregarAsync" Disabled="_carregando">
+        Atualizar
+    </MudButton>
+</div>
+
+@if (_carregando)
+{
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-4" />
+}
+
+@if (_conexoes.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">
+        Nenhuma loja conectada encontrada. Acesse <MudLink Href="/marketplaces/conexoes">Conexões &amp; Lojas</MudLink> primeiro.
+    </MudAlert>
+}
+else
+{
+    <MudPaper Class="pa-4 mb-4" Elevation="1">
+        <MudGrid>
+            <MudItem xs="12" sm="5">
+                <MudSelect T="string" @bind-Value="_conexaoSelecionada" Label="Conta / Marketplace de Destino" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var conn in _conexoes)
+                    {
+                        <MudSelectItem Value="@conn.Id">@($"{conn.Channel} — {conn.AccountLabel}")</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudTextField @bind-Value="_filtroSku" Label="Buscar por SKU ou Nome" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" />
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudTextField @bind-Value="_categoryIdPadrao" Label="Category ID (opcional)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
+
+    <MudTable Items="ProdutosFiltrados" Hover="true" Dense="true" Striped="true">
+        <HeaderContent>
+            <MudTh>SKU (Código)</MudTh>
+            <MudTh>Produto</MudTh>
+            <MudTh>Preço Venda</MudTh>
+            <MudTh>Estoque ERP</MudTh>
+            <MudTh>Vínculo Marketplace</MudTh>
+            <MudTh>Ações</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="SKU"><b>@context.Codigo</b></MudTd>
+            <MudTd DataLabel="Produto">@context.Nome</MudTd>
+            <MudTd DataLabel="Preço">@context.PrecoVenda.ToString("C2")</MudTd>
+            <MudTd DataLabel="Estoque">@context.EstoqueTotal.ToString("N2")</MudTd>
+            <MudTd DataLabel="Vínculo">
+                @{
+                    var map = ObterMapping(context.Codigo);
+                }
+                @if (map != null)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Success">@map.ExternalItemId</MudChip>
+                }
+                else
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Default">Não vinculado</MudChip>
+                }
+            </MudTd>
+            <MudTd DataLabel="Ações">
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                           OnClick="@(() => PublicarAsync(context.Id))" Disabled="_processando" Class="mr-1">
+                    Publicar / Atualizar
+                </MudButton>
+                @if (ObterMapping(context.Codigo) != null)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Secondary"
+                               OnClick="@(() => SincronizarEstoqueAsync(context.Id))" Disabled="_processando">
+                        Sinc. Estoque
+                    </MudButton>
+                }
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+@code {
+    private class ProdutoCatalogoVm
+    {
+        public int Id { get; set; }
+        public string Codigo { get; set; } = string.Empty;
+        public string Nome { get; set; } = string.Empty;
+        public decimal PrecoVenda { get; set; }
+        public decimal EstoqueTotal { get; set; }
+    }
+
+    private int? _empresaId;
+    private bool _carregando;
+    private bool _processando;
+
+    private List<MarketplaceConnectionDto> _conexoes = new();
+    private List<ProductMappingDto> _mappings = new();
+    private List<ProdutoCatalogoVm> _produtos = new();
+
+    private string? _conexaoSelecionada;
+    private string _filtroSku = string.Empty;
+    private string? _categoryIdPadrao;
+
+    private IEnumerable<ProdutoCatalogoVm> ProdutosFiltrados =>
+        string.IsNullOrWhiteSpace(_filtroSku)
+            ? _produtos
+            : _produtos.Where(p => p.Codigo.Contains(_filtroSku, StringComparison.OrdinalIgnoreCase)
+                                || p.Nome.Contains(_filtroSku, StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        _empresaId = CurrentEmpresaService.EmpresaId;
+        await CarregarAsync();
+    }
+
+    private async Task CarregarAsync()
+    {
+        if (_empresaId == null) return;
+        _carregando = true;
+        try
+        {
+            _conexoes = await MarketplaceService.ListarConexoesAsync(_empresaId.Value);
+            if (_conexoes.Count > 0 && string.IsNullOrWhiteSpace(_conexaoSelecionada))
+                _conexaoSelecionada = _conexoes[0].Id;
+
+            _mappings = await MarketplaceService.ListarMapeamentosAsync(_empresaId.Value);
+
+            var produtosDb = await Context.Produtos
+                .AsNoTracking()
+                .Where(p => p.EmpresaId == _empresaId.Value && p.Ativo)
+                .OrderBy(p => p.Nome)
+                .Take(200)
+                .ToListAsync();
+
+            var estoques = await Context.EstoqueProdutos
+                .AsNoTracking()
+                .Where(e => e.EmpresaId == _empresaId.Value && e.Ativo)
+                .GroupBy(e => e.ProdutoId)
+                .Select(g => new { ProdutoId = g.Key, Total = g.Sum(x => x.Quantidade) })
+                .ToDictionaryAsync(x => x.ProdutoId, x => x.Total);
+
+            _produtos = produtosDb.Select(p => new ProdutoCatalogoVm
+            {
+                Id = p.Id,
+                Codigo = p.Codigo,
+                Nome = p.Nome,
+                PrecoVenda = p.PrecoVenda,
+                EstoqueTotal = estoques.TryGetValue(p.Id, out var q) ? q : 0m
+            }).ToList();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar catálogo: {ex.Message}", Severity.Warning);
+        }
+        finally
+        {
+            _carregando = false;
+        }
+    }
+
+    private ProductMappingDto? ObterMapping(string sku)
+        => _mappings.FirstOrDefault(m =>
+            m.ConnectionId == _conexaoSelecionada &&
+            string.Equals(m.LocalSku, sku, StringComparison.OrdinalIgnoreCase));
+
+    private async Task PublicarAsync(int produtoId)
+    {
+        if (_empresaId == null || string.IsNullOrWhiteSpace(_conexaoSelecionada)) return;
+        _processando = true;
+        try
+        {
+            await MarketplaceService.PublicarOuAtualizarProdutoAsync(_empresaId.Value, _conexaoSelecionada, produtoId, _categoryIdPadrao);
+            Snackbar.Add("Produto publicado/atualizado no marketplace!", Severity.Success);
+            _mappings = await MarketplaceService.ListarMapeamentosAsync(_empresaId.Value);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _processando = false;
+        }
+    }
+
+    private async Task SincronizarEstoqueAsync(int produtoId)
+    {
+        if (_empresaId == null) return;
+        _processando = true;
+        try
+        {
+            await MarketplaceService.SincronizarEstoqueProdutoAsync(_empresaId.Value, produtoId);
+            Snackbar.Add("Atualização de estoque enfileirada na api_integracoes!", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _processando = false;
+        }
+    }
+}

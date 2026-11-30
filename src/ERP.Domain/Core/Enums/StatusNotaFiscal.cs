@@ -24,5 +24,8 @@ public enum StatusNotaFiscal
     Cancelada = 5,
 
     /// <summary>Uso denegado pela SEFAZ por irregularidade fiscal (status 110/301/302).</summary>
-    Denegada = 6
+    Denegada = 6,
+
+    /// <summary>Numeração inutilizada junto à SEFAZ (status 102).</summary>
+    Inutilizada = 7
 }

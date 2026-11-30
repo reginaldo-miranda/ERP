@@ -1,0 +1,68 @@
+@using ERP.Application.Marketplaces
+@inject IMarketplaceIntegracaoService MarketplaceService
+@inject ISnackbar Snackbar
+
+<MudDialog MaxWidth="MaxWidth.Small" FullWidth="true">
+    <TitleContent>
+        <div class="d-flex align-center">
+            <MudIcon Icon="@Icons.Material.Filled.LocalShipping" Color="Color.Primary" Class="mr-2" />
+            <MudText Typo="Typo.h6">Enviar Rastreio (@Channel)</MudText>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+            Pedido Externo: <b>@ExternalOrderId</b>
+        </MudText>
+        <MudTextField T="string" @bind-Value="_trackingCode" Label="Código de Rastreio" Variant="Variant.Outlined"
+                      Required="true" Placeholder="Ex: AA123456789BR" Class="mb-3" />
+        <MudTextField T="string" @bind-Value="_carrier" Label="Transportadora (opcional)" Variant="Variant.Outlined"
+                      Placeholder="Ex: Correios, Jadlog, Total Express" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancelar" Disabled="_enviando">Cancelar</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="EnviarAsync"
+                   Disabled="_enviando || string.IsNullOrWhiteSpace(_trackingCode)">
+            @(_enviando ? "Enviando..." : "Enviar Rastreio")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = null!;
+    [Parameter] public int EmpresaId { get; set; }
+    [Parameter] public string ConnectionId { get; set; } = string.Empty;
+    [Parameter] public string ExternalOrderId { get; set; } = string.Empty;
+    [Parameter] public string Channel { get; set; } = string.Empty;
+
+    private string _trackingCode = string.Empty;
+    private string? _carrier;
+    private bool _enviando;
+
+    private async Task EnviarAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_trackingCode)) return;
+        _enviando = true;
+        try
+        {
+            await MarketplaceService.EnviarRastreioAsync(
+                EmpresaId,
+                ConnectionId,
+                ExternalOrderId,
+                _trackingCode.Trim(),
+                string.IsNullOrWhiteSpace(_carrier) ? null : _carrier.Trim());
+
+            Snackbar.Add("Código de rastreio enviado ao marketplace com sucesso.", Severity.Success);
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao enviar rastreio: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _enviando = false;
+        }
+    }
+
+    private void Cancelar() => MudDialog.Cancel();
+}

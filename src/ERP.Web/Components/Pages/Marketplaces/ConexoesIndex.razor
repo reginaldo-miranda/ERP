@@ -1,0 +1,333 @@
+@page "/marketplaces/conexoes"
+@using ERP.Application.Common.Interfaces
+@using ERP.Application.Marketplaces
+@using ERP.Application.Marketplaces.DTOs
+@using ERP.Domain.Core.Entities.Marketplaces
+@inject IMarketplaceIntegracaoService MarketplaceService
+@inject ICurrentEmpresaService CurrentEmpresaService
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>Conexões Marketplace - ERP</PageTitle>
+
+<div class="d-flex justify-space-between align-center mb-4">
+    <div>
+        <MudText Typo="Typo.h5" Class="font-weight-bold">
+            <MudIcon Icon="@Icons.Material.Filled.Storefront" Class="mr-2" />
+            Integrações Marketplace — Conexões
+        </MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary">
+            Conecte lojas do Mercado Livre, Shopee, TikTok Shop, Tray e Nuvemshop via api_integracoes.
+        </MudText>
+    </div>
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" OnClick="CarregarDadosAsync" Disabled="_carregando">
+        Atualizar
+    </MudButton>
+</div>
+
+@if (_carregando)
+{
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-4" />
+}
+
+@if (!string.IsNullOrWhiteSpace(_erroApi))
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-4" ShowCloseIcon="true" CloseIconClicked="@(() => _erroApi = null)">
+        @_erroApi
+    </MudAlert>
+}
+
+@if (_empresaId == null)
+{
+    <MudAlert Severity="Severity.Info">Selecione uma empresa ativa para configurar as integrações de marketplace.</MudAlert>
+}
+else
+{
+    <MudGrid>
+        <!-- Bloco 1: Tenant da Empresa na api_integracoes -->
+        <MudItem xs="12" md="5">
+            <MudCard Elevation="2">
+                <MudCardHeader>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Tenant da Empresa (api_integracoes)</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    @if (_config == null)
+                    {
+                        <MudText Typo="Typo.body2" Class="mb-4">
+                            Esta empresa ainda não possui um Tenant vinculado na <code>api_integracoes</code>.
+                            Você pode provisionar automaticamente ou informar uma API Key existente.
+                        </MudText>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                                   StartIcon="@Icons.Material.Filled.AutoFixHigh"
+                                   OnClick="ProvisionarTenantAsync" Disabled="_processando">
+                            Ativar Integração (Provisionar Tenant)
+                        </MudButton>
+                        <MudDivider Class="my-4" />
+                    }
+                    else
+                    {
+                        <MudAlert Severity="Severity.Success" Dense="true" Class="mb-3">
+                            Tenant ativo: <b>@_config.TenantName</b>
+                        </MudAlert>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">Tenant ID: @_config.TenantId</MudText>
+                        <br />
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Última sinc. automática de pedidos: @(_config.UltimaSincronizacaoPedidos?.ToLocalTime().ToString("dd/MM/yyyy HH:mm") ?? "Nunca")
+                        </MudText>
+                        <MudDivider Class="my-3" />
+                    }
+
+                    <MudExpansionPanels Elevation="0">
+                        <MudExpansionPanel Text="Configuração Manual / Avançada">
+                            <MudTextField @bind-Value="_manualTenantId" Label="Tenant ID" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" />
+                            <MudTextField @bind-Value="_manualTenantName" Label="Nome do Tenant" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" />
+                            <MudTextField @bind-Value="_manualApiKey" Label="X-Api-Key" Variant="Variant.Outlined" Margin="Margin.Dense" InputType="InputType.Password" Class="mb-2" />
+                            <MudSwitch @bind-Value="_syncAuto" Color="Color.Primary" Label="Importar pedidos automaticamente (5 min)" Class="mb-2" />
+                            <MudButton Variant="Variant.Outlined" Color="Color.Secondary" OnClick="SalvarManualAsync" Disabled="_processando">
+                                Salvar Configuração
+                            </MudButton>
+                        </MudExpansionPanel>
+                    </MudExpansionPanels>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        <!-- Bloco 2: Nova Conexão OAuth2 -->
+        <MudItem xs="12" md="7">
+            <MudCard Elevation="2">
+                <MudCardHeader>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Conectar Nova Loja (OAuth2)</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    @if (_config == null)
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">
+                            Provisione ou configure o Tenant da empresa ao lado para liberar as conexões OAuth2.
+                        </MudText>
+                    }
+                    else
+                    {
+                        <MudGrid>
+                            <MudItem xs="12" sm="5">
+                                <MudSelect T="string" @bind-Value="_canalSelecionado" Label="Canal / Marketplace" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                    @foreach (var canal in _canais)
+                                    {
+                                        <MudSelectItem Value="@canal">@canal</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="12" sm="7">
+                                <MudTextField @bind-Value="_accountLabel" Label="Nome da Loja / Conta (ex: Loja Oficial ML)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="12">
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                    Redirect URI configurada: <code>@ObterRedirectUri()</code>
+                                </MudText>
+                            </MudItem>
+                            <MudItem xs="12">
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Link"
+                                           OnClick="IniciarOAuthAsync" Disabled="_processando">
+                                    Conectar Marketplace
+                                </MudButton>
+                            </MudItem>
+                        </MudGrid>
+                    }
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        <!-- Bloco 3: Lista de Conexões -->
+        <MudItem xs="12">
+            <MudCard Elevation="2">
+                <MudCardHeader>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Contas Conectadas (@_conexoes.Count)</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudTable Items="_conexoes" Hover="true" Dense="true" Striped="true">
+                        <HeaderContent>
+                            <MudTh>Canal</MudTh>
+                            <MudTh>Conta / Loja</MudTh>
+                            <MudTh>Seller ID Externo</MudTh>
+                            <MudTh>Status</MudTh>
+                            <MudTh>Atualizado em</MudTh>
+                            <MudTh>Ações</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="Canal"><b>@context.Channel</b></MudTd>
+                            <MudTd DataLabel="Conta">@context.AccountLabel</MudTd>
+                            <MudTd DataLabel="Seller ID">@(context.ExternalSellerId ?? "-")</MudTd>
+                            <MudTd DataLabel="Status">
+                                <MudChip T="string" Size="Size.Small" Color="@(context.Status == "CONNECTED" ? Color.Success : Color.Warning)">
+                                    @context.Status
+                                </MudChip>
+                            </MudTd>
+                            <MudTd DataLabel="Atualizado">@context.UpdatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</MudTd>
+                            <MudTd DataLabel="Ações">
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info"
+                                           Href="@($"/marketplaces/pedidos?connectionId={context.Id}")">
+                                    Ver Pedidos
+                                </MudButton>
+                            </MudTd>
+                        </RowTemplate>
+                        <NoRecordsContent>
+                            <MudText Typo="Typo.body2" Class="pa-4">Nenhuma conta conectada ainda.</MudText>
+                        </NoRecordsContent>
+                    </MudTable>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private int? _empresaId;
+    private EmpresaMarketplaceConfig? _config;
+    private List<string> _canais = new();
+    private List<MarketplaceConnectionDto> _conexoes = new();
+
+    private bool _carregando;
+    private bool _processando;
+    private string? _erroApi;
+
+    private string _manualTenantId = string.Empty;
+    private string _manualTenantName = string.Empty;
+    private string _manualApiKey = string.Empty;
+    private bool _syncAuto = true;
+
+    private string _canalSelecionado = "MERCADO_LIVRE";
+    private string _accountLabel = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _empresaId = CurrentEmpresaService.EmpresaId;
+        await CarregarDadosAsync();
+    }
+
+    private async Task CarregarDadosAsync()
+    {
+        if (_empresaId == null) return;
+        _carregando = true;
+        _erroApi = null;
+
+        try
+        {
+            _config = await MarketplaceService.ObterConfigEmpresaAsync(_empresaId.Value);
+            if (_config != null)
+            {
+                _manualTenantId = _config.TenantId;
+                _manualTenantName = _config.TenantName;
+                _manualApiKey = _config.ApiKey;
+                _syncAuto = _config.SincronizarPedidosAuto;
+
+                _canais = await MarketplaceService.ListarCanaisSuportadosAsync(_empresaId.Value);
+                if (_canais.Count > 0 && !_canais.Contains(_canalSelecionado))
+                    _canalSelecionado = _canais[0];
+
+                _conexoes = await MarketplaceService.ListarConexoesAsync(_empresaId.Value);
+            }
+        }
+        catch (Exception ex)
+        {
+            _erroApi = $"Não foi possível comunicar com a api_integracoes: {ex.Message}";
+        }
+        finally
+        {
+            _carregando = false;
+        }
+    }
+
+    private async Task ProvisionarTenantAsync()
+    {
+        if (_empresaId == null) return;
+        _processando = true;
+        try
+        {
+            await MarketplaceService.ProvisionarTenantEmpresaAsync(_empresaId.Value);
+            Snackbar.Add("Tenant provisionado com sucesso na api_integracoes!", Severity.Success);
+            await CarregarDadosAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _processando = false;
+        }
+    }
+
+    private async Task SalvarManualAsync()
+    {
+        if (_empresaId == null) return;
+        if (string.IsNullOrWhiteSpace(_manualTenantId) || string.IsNullOrWhiteSpace(_manualApiKey))
+        {
+            Snackbar.Add("Informe o Tenant ID e a X-Api-Key.", Severity.Warning);
+            return;
+        }
+
+        _processando = true;
+        try
+        {
+            await MarketplaceService.SalvarChaveManualAsync(
+                _empresaId.Value,
+                _manualTenantId.Trim(),
+                string.IsNullOrWhiteSpace(_manualTenantName) ? "Tenant Manual" : _manualTenantName.Trim(),
+                _manualApiKey.Trim(),
+                _syncAuto);
+
+            Snackbar.Add("Configuração salva!", Severity.Success);
+            await CarregarDadosAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _processando = false;
+        }
+    }
+
+    private string ObterRedirectUri()
+        => $"{Navigation.BaseUri.TrimEnd('/')}/integracoes/oauth/callback";
+
+    private async Task IniciarOAuthAsync()
+    {
+        if (_empresaId == null) return;
+        if (string.IsNullOrWhiteSpace(_accountLabel))
+        {
+            Snackbar.Add("Informe um nome para identificar a loja.", Severity.Warning);
+            return;
+        }
+
+        _processando = true;
+        try
+        {
+            var resp = await MarketplaceService.IniciarOAuthAsync(
+                _empresaId.Value,
+                _canalSelecionado,
+                _accountLabel.Trim(),
+                ObterRedirectUri());
+
+            await JS.InvokeVoidAsync("localStorage.setItem", "mkt_pending_connection_id", resp.ConnectionId);
+            await JS.InvokeVoidAsync("localStorage.setItem", "mkt_pending_redirect_uri", ObterRedirectUri());
+
+            Navigation.NavigateTo(resp.AuthorizationUrl, forceLoad: true);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _processando = false;
+        }
+    }
+}

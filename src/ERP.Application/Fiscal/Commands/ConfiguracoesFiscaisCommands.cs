@@ -190,13 +190,16 @@ public class SalvarRegimeTributarioCommandHandler : IRequestHandler<SalvarRegime
 {
     private readonly IApplicationDbContext _context;
     private readonly ICurrentEmpresaService _currentEmpresaService;
+    private readonly Common.IApiNfeSyncService _apiNfeSync;
 
     public SalvarRegimeTributarioCommandHandler(
         IApplicationDbContext context,
-        ICurrentEmpresaService currentEmpresaService)
+        ICurrentEmpresaService currentEmpresaService,
+        Common.IApiNfeSyncService apiNfeSync)
     {
         _context = context;
         _currentEmpresaService = currentEmpresaService;
+        _apiNfeSync = apiNfeSync;
     }
 
     public async Task<RegimeTributarioDto> Handle(SalvarRegimeTributarioCommand request, CancellationToken cancellationToken)
@@ -232,6 +235,7 @@ public class SalvarRegimeTributarioCommandHandler : IRequestHandler<SalvarRegime
         regime.MensagemPadraoNotas = request.MensagemPadraoNotas;
 
         await _context.SaveChangesAsync(cancellationToken);
+        await _apiNfeSync.SincronizarEmpresaAsync(empresaId, cancellationToken);
 
         return new RegimeTributarioDto
         {
@@ -263,13 +267,16 @@ public class SalvarCertificadoCommandHandler : IRequestHandler<SalvarCertificado
 {
     private readonly ICertificadoDigitalService _certificadoService;
     private readonly ICurrentEmpresaService _currentEmpresaService;
+    private readonly Common.IApiNfeSyncService _apiNfeSync;
 
     public SalvarCertificadoCommandHandler(
         ICertificadoDigitalService certificadoService,
-        ICurrentEmpresaService currentEmpresaService)
+        ICurrentEmpresaService currentEmpresaService,
+        Common.IApiNfeSyncService apiNfeSync)
     {
         _certificadoService = certificadoService;
         _currentEmpresaService = currentEmpresaService;
+        _apiNfeSync = apiNfeSync;
     }
 
     public async Task<CertificadoDigitalDto> Handle(SalvarCertificadoCommand request, CancellationToken cancellationToken)
@@ -277,7 +284,17 @@ public class SalvarCertificadoCommandHandler : IRequestHandler<SalvarCertificado
         int empresaId = _currentEmpresaService.EmpresaId
             ?? throw new InvalidOperationException("Empresa ativa não identificada.");
 
-        return await _certificadoService.SalvarCertificadoAsync(empresaId, request.Dto, cancellationToken);
+        var result = await _certificadoService.SalvarCertificadoAsync(empresaId, request.Dto, cancellationToken);
+        if (request.Dto.ArquivoBytes is { Length: > 0 })
+        {
+            await _apiNfeSync.SincronizarCertificadoAsync(
+                empresaId,
+                request.Dto.ArquivoBytes,
+                request.Dto.NomeArquivo ?? "certificado.pfx",
+                request.Dto.Senha ?? string.Empty,
+                cancellationToken);
+        }
+        return result;
     }
 }
 

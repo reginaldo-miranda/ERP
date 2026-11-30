@@ -1,8 +1,15 @@
+@using ERP.Application.Common.Interfaces
 @using ERP.Application.Vendas.DTOs
 @using ERP.Application.Vendas.Queries
+@using ERP.Domain.Core.Entities.Marketplaces
 @using ERP.Domain.Core.Enums
+@using ERP.Web.Components.Pages.Marketplaces
 @using MediatR
+@using Microsoft.EntityFrameworkCore
 @inject IMediator Mediator
+@inject IApplicationDbContext DbContext
+@inject ICurrentEmpresaService CurrentEmpresaService
+@inject IDialogService DialogService
 @inject ISnackbar Snackbar
 @inject IJSRuntime JS
 
@@ -207,6 +214,12 @@
         }
     </DialogContent>
     <DialogActions>
+        @if (_marketplaceInfo != null)
+        {
+            <MudButton StartIcon="@Icons.Material.Filled.LocalShipping" Color="Color.Secondary" OnClick="AbrirEnviarRastreioAsync">
+                Enviar Rastreio (@_marketplaceInfo.Channel)
+            </MudButton>
+        }
         <MudButton StartIcon="@Icons.Material.Filled.PictureAsPdf" Color="Color.Default" OnClick="BaixarPdf">
             Imprimir PDF
         </MudButton>
@@ -220,6 +233,7 @@
 
     private bool _carregando = true;
     private PedidoVendaDetalheDto? _detalhe;
+    private PedidoMarketplaceImportado? _marketplaceInfo;
 
     protected override async Task OnInitializedAsync()
     {
@@ -230,6 +244,9 @@
             if (result.Sucesso)
             {
                 _detalhe = result.Dados;
+                _marketplaceInfo = await DbContext.PedidosMarketplaceImportados
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(p => p.PedidoVendaId == PedidoVendaId);
             }
             else
             {
@@ -258,6 +275,20 @@
         {
             Snackbar.Add($"Erro ao gerar PDF: {ex.Message}", Severity.Error);
         }
+    }
+
+    private async Task AbrirEnviarRastreioAsync()
+    {
+        if (_marketplaceInfo == null) return;
+        int empresaId = CurrentEmpresaService.EmpresaId ?? _marketplaceInfo.EmpresaId;
+        var parameters = new DialogParameters<EnviarRastreioDialog>
+        {
+            { x => x.EmpresaId, empresaId },
+            { x => x.ConnectionId, _marketplaceInfo.ConnectionId },
+            { x => x.ExternalOrderId, _marketplaceInfo.ExternalOrderId },
+            { x => x.Channel, _marketplaceInfo.Channel }
+        };
+        await DialogService.ShowAsync<EnviarRastreioDialog>("Enviar Rastreio", parameters);
     }
 
     private void Fechar() => MudDialog.Close();

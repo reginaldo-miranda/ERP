@@ -6,6 +6,7 @@ namespace ERP.Application.Common.Interfaces;
 public interface ICepService
 {
     Task<EnderecoViaCepDto?> BuscarPorCepAsync(string cep, CancellationToken cancellationToken = default);
+    Task<int?> BuscarCodigoIbgeAsync(string? cep, string? cidade, string? uf, CancellationToken cancellationToken = default);
 }
 
 public class EnderecoViaCepDto

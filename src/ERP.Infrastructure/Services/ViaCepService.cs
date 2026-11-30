@@ -53,6 +53,46 @@ public class ViaCepService : ICepService
         }
     }
 
+    public async Task<int?> BuscarCodigoIbgeAsync(string? cep, string? cidade, string? uf, CancellationToken cancellationToken = default)
+    {
+        if (!string.IsNullOrWhiteSpace(cep))
+        {
+            var viaCep = await BuscarPorCepAsync(cep, cancellationToken);
+            if (viaCep != null && int.TryParse(viaCep.Ibge, out int ibgeFromCep) && ibgeFromCep > 0)
+            {
+                return ibgeFromCep;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(cidade) && !string.IsNullOrWhiteSpace(uf))
+        {
+            try
+            {
+                var ufLimpo = Uri.EscapeDataString(uf.Trim().ToUpperInvariant());
+                var cidadeLimpa = Uri.EscapeDataString(cidade.Trim());
+                var url = $"https://viacep.com.br/ws/{ufLimpo}/{cidadeLimpa}/Centro/json/";
+                var response = await _httpClient.GetAsync(url, cancellationToken);
+                if (response.IsSuccessStatusCode)
+                {
+                    var content = await response.Content.ReadAsStringAsync(cancellationToken);
+                    var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+                    var lista = JsonSerializer.Deserialize<List<ViaCepResponse>>(content, options);
+                    var primeiro = lista?.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x.Ibge));
+                    if (primeiro != null && int.TryParse(primeiro.Ibge, out int ibgeFromCidade) && ibgeFromCidade > 0)
+                    {
+                        return ibgeFromCidade;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Erro ao consultar código IBGE por cidade/UF ({Cidade}/{Uf}) no ViaCEP.", cidade, uf);
+            }
+        }
+
+        return null;
+    }
+
     private class ViaCepResponse
     {
         public string? Logradouro { get; set; }

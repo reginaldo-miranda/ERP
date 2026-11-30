@@ -658,5 +658,39 @@ public class FiscalService : IFiscalService
         };
     }
 
+    public Task<byte[]?> BaixarDanfePdfAsync(string chaveAcesso, CancellationToken cancellationToken = default)
+        => Task.FromResult<byte[]?>(null);
+
+    public Task<InutilizacaoFiscalResultDto> InutilizarNumeracaoAsync(
+        int empresaId,
+        ModeloDocumentoFiscal modelo,
+        int serie,
+        int numeroInicial,
+        int numeroFinal,
+        string justificativa,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(new InutilizacaoFiscalResultDto
+        {
+            Sucesso = true,
+            CodigoStatus = 102,
+            MotivoStatus = "Inutilização de número homologado (simulado)",
+            Mensagem = "Inutilização simulada homologada com sucesso."
+        });
+    }
+
+    public Task<RetentativaContingenciaResultDto> RetentarContingenciaAsync(
+        NotaFiscal notaFiscal,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(new RetentativaContingenciaResultDto
+        {
+            Sucesso = false,
+            Autorizada = false,
+            NotaFiscalId = notaFiscal.Id,
+            Mensagem = "Retentativa de contingência requer integração com api_nfe habilitada."
+        });
+    }
+
     #endregion
 }

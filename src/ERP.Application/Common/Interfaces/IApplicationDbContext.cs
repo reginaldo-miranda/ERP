@@ -108,5 +108,9 @@ public interface IApplicationDbContext
     DbSet<ERP.Domain.Core.Entities.Pdv.VendaPdvItem> VendaPdvItens { get; }
     DbSet<ERP.Domain.Core.Entities.Pdv.VendaPdvPagamento> VendaPdvPagamentos { get; }
 
+    // Integrações Marketplaces
+    DbSet<ERP.Domain.Core.Entities.Marketplaces.EmpresaMarketplaceConfig> EmpresaMarketplaceConfigs { get; }
+    DbSet<ERP.Domain.Core.Entities.Marketplaces.PedidoMarketplaceImportado> PedidosMarketplaceImportados { get; }
+
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

@@ -124,6 +124,10 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
     public DbSet<ERP.Domain.Core.Entities.Pdv.VendaPdvItem> VendaPdvItens => Set<ERP.Domain.Core.Entities.Pdv.VendaPdvItem>();
     public DbSet<ERP.Domain.Core.Entities.Pdv.VendaPdvPagamento> VendaPdvPagamentos => Set<ERP.Domain.Core.Entities.Pdv.VendaPdvPagamento>();
 
+    // Integrações Marketplaces
+    public DbSet<ERP.Domain.Core.Entities.Marketplaces.EmpresaMarketplaceConfig> EmpresaMarketplaceConfigs => Set<ERP.Domain.Core.Entities.Marketplaces.EmpresaMarketplaceConfig>();
+    public DbSet<ERP.Domain.Core.Entities.Marketplaces.PedidoMarketplaceImportado> PedidosMarketplaceImportados => Set<ERP.Domain.Core.Entities.Marketplaces.PedidoMarketplaceImportado>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);

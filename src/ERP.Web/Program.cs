@@ -15,6 +15,9 @@ builder.Services.AddApplicationServices();
 builder.Services.AddInfrastructureServices(builder.Configuration);
 builder.Services.AddHostedService<ERP.Infrastructure.Services.VencimentoNotificacaoService>();
 builder.Services.AddHostedService<ERP.Infrastructure.Services.EstoqueNotificacaoService>();
+builder.Services.AddHostedService<ERP.Infrastructure.Services.Marketplaces.MarketplacePedidosSyncBackgroundService>();
+builder.Services.AddHostedService(sp =>
+    sp.GetRequiredService<ERP.Infrastructure.Services.Marketplaces.MarketplaceEstoqueSyncBackgroundService>());
 
 // MudBlazor Services
 builder.Services.AddMudServices();

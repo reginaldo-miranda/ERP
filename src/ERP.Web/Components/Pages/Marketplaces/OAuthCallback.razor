@@ -1,0 +1,80 @@
+@page "/integracoes/oauth/callback"
+@using ERP.Application.Common.Interfaces
+@using ERP.Application.Marketplaces
+@inject IMarketplaceIntegracaoService MarketplaceService
+@inject ICurrentEmpresaService CurrentEmpresaService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>Finalizando Conexão Marketplace...</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="mt-8">
+    <MudCard Elevation="3">
+        <MudCardContent Class="d-flex flex-column align-center pa-6">
+            @if (_processando)
+            {
+                <MudProgressCircular Color="Color.Primary" Indeterminate="true" Size="Size.Large" Class="mb-4" />
+                <MudText Typo="Typo.h6">Concluindo autorização OAuth2...</MudText>
+            }
+            else if (!string.IsNullOrWhiteSpace(_erro))
+            {
+                <MudIcon Icon="@Icons.Material.Filled.Error" Color="Color.Error" Size="Size.Large" Class="mb-2" />
+                <MudText Typo="Typo.h6" Color="Color.Error">Erro ao concluir conexão</MudText>
+                <MudText Typo="Typo.body2" Class="mt-2 mb-4">@_erro</MudText>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="/marketplaces/conexoes">
+                    Voltar para Conexões
+                </MudButton>
+            }
+        </MudCardContent>
+    </MudCard>
+</MudContainer>
+
+@code {
+    [SupplyParameterFromQuery(Name = "code")]
+    public string? Code { get; set; }
+
+    [SupplyParameterFromQuery(Name = "connectionId")]
+    public string? ConnectionIdQuery { get; set; }
+
+    private bool _processando = true;
+    private string? _erro;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        try
+        {
+            var empresaId = CurrentEmpresaService.EmpresaId
+                ?? throw new InvalidOperationException("Nenhuma empresa ativa encontrada.");
+
+            if (string.IsNullOrWhiteSpace(Code))
+                throw new InvalidOperationException("Parâmetro 'code' não retornado pelo marketplace.");
+
+            var connectionId = !string.IsNullOrWhiteSpace(ConnectionIdQuery)
+                ? ConnectionIdQuery
+                : await JS.InvokeAsync<string?>("localStorage.getItem", "mkt_pending_connection_id");
+
+            if (string.IsNullOrWhiteSpace(connectionId))
+                throw new InvalidOperationException("Não foi possível identificar o connectionId pendente.");
+
+            var redirectUri = await JS.InvokeAsync<string?>("localStorage.getItem", "mkt_pending_redirect_uri")
+                ?? $"{Navigation.BaseUri.TrimEnd('/')}/integracoes/oauth/callback";
+
+            await MarketplaceService.ConcluirOAuthAsync(empresaId, connectionId, Code, redirectUri);
+
+            await JS.InvokeVoidAsync("localStorage.removeItem", "mkt_pending_connection_id");
+            await JS.InvokeVoidAsync("localStorage.removeItem", "mkt_pending_redirect_uri");
+
+            Snackbar.Add("Loja conectada com sucesso!", Severity.Success);
+            Navigation.NavigateTo("/marketplaces/conexoes");
+        }
+        catch (Exception ex)
+        {
+            _erro = ex.Message;
+            _processando = false;
+            StateHasChanged();
+        }
+    }
+}
