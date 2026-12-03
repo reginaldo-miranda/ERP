@@ -119,24 +119,34 @@ public class EstoqueCommandsHandler :
         if (deposito == null)
             throw new KeyNotFoundException($"Depósito com ID {dto.DepositoId} não encontrado.");
 
-        var estoqueProduto = await _context.EstoqueProdutos
-            .FirstOrDefaultAsync(ep => ep.ProdutoId == dto.ProdutoId && ep.DepositoId == dto.DepositoId, cancellationToken);
+        var estoqueProduto = _context.EstoqueProdutos.Local
+            .FirstOrDefault(ep => ep.ProdutoId == dto.ProdutoId && ep.DepositoId == dto.DepositoId)
+            ?? await _context.EstoqueProdutos
+                .FirstOrDefaultAsync(ep => ep.ProdutoId == dto.ProdutoId && ep.DepositoId == dto.DepositoId, cancellationToken);
 
-        if (estoqueProduto == null)
+        EstoqueProduto? novoEstoqueProduto = null;
+        Lote? novoLoteCriado = null;
+        NumeroSerie? novoSerialCriado = null;
+        MovimentacaoEstoque? movimentacaoCriada = null;
+
+        try
         {
-            estoqueProduto = new EstoqueProduto
+            if (estoqueProduto == null)
             {
-                EmpresaId = empresaId,
-                ProdutoId = dto.ProdutoId,
-                DepositoId = dto.DepositoId,
-                Quantidade = 0,
-                CustoMedio = dto.CustoUnitario > 0 ? dto.CustoUnitario : produto.PrecoCusto,
-                CustoUltimaCompra = dto.CustoUnitario > 0 ? dto.CustoUnitario : produto.PrecoCusto,
-                EstoqueMinimo = produto.EstoqueMinimo,
-                EstoqueMaximo = 100
-            };
-            _context.EstoqueProdutos.Add(estoqueProduto);
-        }
+                estoqueProduto = new EstoqueProduto
+                {
+                    EmpresaId = empresaId,
+                    ProdutoId = dto.ProdutoId,
+                    DepositoId = dto.DepositoId,
+                    Quantidade = 0,
+                    CustoMedio = dto.CustoUnitario > 0 ? dto.CustoUnitario : produto.PrecoCusto,
+                    CustoUltimaCompra = dto.CustoUnitario > 0 ? dto.CustoUnitario : produto.PrecoCusto,
+                    EstoqueMinimo = produto.EstoqueMinimo,
+                    EstoqueMaximo = 100
+                };
+                novoEstoqueProduto = estoqueProduto;
+                _context.EstoqueProdutos.Add(estoqueProduto);
+            }
 
         decimal custoUnitarioEfetivo = dto.CustoUnitario;
         if (custoUnitarioEfetivo <= 0)
@@ -163,6 +173,7 @@ public class EstoqueCommandsHandler :
                 Ativo = true,
                 Observacoes = dto.Observacao
             };
+            novoLoteCriado = novoLote;
             _context.Lotes.Add(novoLote);
             await _context.SaveChangesAsync(cancellationToken);
             loteIdVinculado = novoLote.Id;
@@ -202,6 +213,7 @@ public class EstoqueCommandsHandler :
                 DataEntrada = DateTime.UtcNow,
                 Observacoes = dto.Observacao
             };
+            novoSerialCriado = novoSerial;
             _context.NumerosSerie.Add(novoSerial);
             await _context.SaveChangesAsync(cancellationToken);
             numeroSerieIdVinculado = novoSerial.Id;
@@ -272,10 +284,28 @@ public class EstoqueCommandsHandler :
             DataMovimentacao = DateTime.UtcNow
         };
 
+        movimentacaoCriada = movimentacao;
         _context.MovimentacoesEstoque.Add(movimentacao);
         await _context.SaveChangesAsync(cancellationToken);
 
         return movimentacao.Id;
+        }
+        catch
+        {
+            DesanexarSeAdicionado(movimentacaoCriada);
+            DesanexarSeAdicionado(novoSerialCriado);
+            DesanexarSeAdicionado(novoLoteCriado);
+            DesanexarSeAdicionado(novoEstoqueProduto);
+            throw;
+        }
+    }
+
+    private void DesanexarSeAdicionado(object? entidade)
+    {
+        if (entidade != null && _context is DbContext dbContext && dbContext.Entry(entidade).State == EntityState.Added)
+        {
+            dbContext.Entry(entidade).State = EntityState.Detached;
+        }
     }
 
     public async Task<bool> Handle(TransferirEstoqueCommand request, CancellationToken cancellationToken)

@@ -333,7 +333,7 @@ public class NfeXmlParserService : INfeXmlParserService
             {
                 var porCodFornecedor = todosProdutos.FirstOrDefault(p =>
                     (!string.IsNullOrEmpty(p.CodigoFornecedor) && p.CodigoFornecedor.Trim().Equals(cProd.Trim(), StringComparison.OrdinalIgnoreCase)) ||
-                    p.Codigo.Trim().Equals(cProd.Trim(), StringComparison.OrdinalIgnoreCase));
+                    (!string.IsNullOrEmpty(p.Codigo) && p.Codigo.Trim().Equals(cProd.Trim(), StringComparison.OrdinalIgnoreCase)));
 
                 if (porCodFornecedor != null)
                 {

@@ -9,8 +9,10 @@ public class ProdutoConfiguration : IEntityTypeConfiguration<Produto>
     public void Configure(EntityTypeBuilder<Produto> builder)
     {
         builder.ToTable("Produtos");
-        builder.HasIndex(p => new { p.Codigo, p.EmpresaId }).IsUnique();
-        builder.Property(p => p.Codigo).HasMaxLength(50).IsRequired();
+        builder.HasIndex(p => new { p.Codigo, p.EmpresaId })
+            .IsUnique()
+            .HasFilter("\"Codigo\" IS NOT NULL AND \"Codigo\" <> ''");
+        builder.Property(p => p.Codigo).HasMaxLength(50).IsRequired(false);
         builder.Property(p => p.Nome).HasMaxLength(200).IsRequired();
         builder.Property(p => p.PrecoVenda).HasPrecision(18, 4);
         builder.Property(p => p.PrecoCusto).HasPrecision(18, 4);

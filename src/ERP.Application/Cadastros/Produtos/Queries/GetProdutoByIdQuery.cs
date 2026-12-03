@@ -27,6 +27,24 @@ public class GetProdutoByIdQueryHandler : IRequestHandler<GetProdutoByIdQuery, R
         if (p == null)
             return Result<ProdutoDto>.Falha("Produto não encontrado.");
 
+        var fornecedores = await _context.ProdutosFornecedores
+            .AsNoTracking()
+            .Include(pf => pf.Fornecedor)
+            .Where(pf => pf.ProdutoId == p.Id)
+            .OrderBy(pf => pf.Fornecedor.RazaoSocial)
+            .Select(pf => new ProdutoFornecedorVinculoDto
+            {
+                Id = pf.Id,
+                FornecedorId = pf.FornecedorId,
+                FornecedorNome = pf.Fornecedor.RazaoSocial,
+                FornecedorCnpj = pf.Fornecedor.Cnpj,
+                CodigoProdutoFornecedor = pf.CodigoProdutoFornecedor,
+                DescricaoProdutoFornecedor = pf.DescricaoProdutoFornecedor,
+                UnidadeMedidaFornecedor = pf.UnidadeMedidaFornecedor,
+                FatorConversao = pf.FatorConversao
+            })
+            .ToListAsync(cancellationToken);
+
         return Result<ProdutoDto>.Ok(new ProdutoDto
         {
             Id = p.Id,
@@ -47,7 +65,8 @@ public class GetProdutoByIdQueryHandler : IRequestHandler<GetProdutoByIdQuery, R
             Cfop = p.Cfop,
             CodigoBarras = p.CodigoBarras,
             ImagemUrl = p.ImagemUrl,
-            Ativo = p.Ativo
+            Ativo = p.Ativo,
+            Fornecedores = fornecedores
         });
     }
 }

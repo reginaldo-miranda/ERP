@@ -2,6 +2,9 @@
 @page "/cadastros/produtos/{Id:int}"
 @using ERP.Application.Cadastros.Categorias.DTOs
 @using ERP.Application.Cadastros.Categorias.Queries
+@using ERP.Application.Cadastros.Fornecedores.Commands
+@using ERP.Application.Cadastros.Fornecedores.DTOs
+@using ERP.Application.Cadastros.Fornecedores.Queries
 @using ERP.Application.Cadastros.Produtos.Commands
 @using ERP.Application.Cadastros.Produtos.DTOs
 @using ERP.Application.Cadastros.Produtos.Queries
@@ -9,6 +12,7 @@
 @using ERP.Application.Cadastros.UnidadesMedida.Queries
 @using ERP.Application.Common.Interfaces
 @using ERP.Domain.Core.Enums
+@using ERP.Web.Components.Pages.Estoque
 @using MediatR
 @using Microsoft.AspNetCore.Components.Forms
 @inject IMediator Mediator
@@ -17,6 +21,8 @@
 @inject IWebHostEnvironment Env
 @inject ICurrentEmpresaService EmpresaService
 @inject IWebImageSearchService WebImageSearchService
+@inject ICnpjService CnpjService
+@inject IDialogService DialogService
 
 <PageTitle>@(Id.HasValue ? "Editar Produto" : "Novo Produto")</PageTitle>
 
@@ -33,10 +39,15 @@ else
 {
     <MudPaper Class="pa-4">
         <MudGrid>
-            <MudItem xs="12" md="3">
-                <MudTextField @bind-Value="_codigo" Label="Código" Required="true" MaxLength="50" />
+            <MudItem xs="12" md="2">
+                <MudTextField Value="@(Id.HasValue ? Id.Value.ToString() : "Automático ao salvar")"
+                              Label="Código (ID)" ReadOnly="true" Variant="Variant.Outlined" />
             </MudItem>
-            <MudItem xs="12" md="6">
+            <MudItem xs="12" md="2">
+                <MudTextField @bind-Value="_codigo" Label="Código Auxiliar" MaxLength="50"
+                              HelperText="Opcional" />
+            </MudItem>
+            <MudItem xs="12" md="5">
                 <MudTextField @bind-Value="_nome" Label="Nome do Produto" Required="true" MaxLength="200" />
             </MudItem>
             <MudItem xs="12" md="3">
@@ -170,13 +181,127 @@ else
             <MudItem xs="12" md="4">
                 <MudTextField @bind-Value="_cfop" Label="CFOP Padrão" MaxLength="10" />
             </MudItem>
+
+            <MudItem xs="12" Class="mt-2">
+                <MudPaper Outlined="true" Class="pa-3">
+                    <MudText Typo="Typo.subtitle1" Class="mb-2">
+                        <MudIcon Icon="@Icons.Material.Filled.LocalShipping" Size="Size.Small" Class="mr-1" />
+                        Fornecedores Vinculados (Código do Produto no Fornecedor)
+                    </MudText>
+
+                    <MudGrid AlignItems="AlignItems.Center" Class="mb-3">
+                        <MudItem xs="12" md="5" Class="d-flex align-center">
+                            <MudSelect T="int?" @bind-Value="_novoFornecedorId" Label="Fornecedor" Clearable="true">
+                                @foreach (var forn in _fornecedoresDisponiveis)
+                                {
+                                    <MudSelectItem T="int?" Value="@forn.Id">@forn.RazaoSocial (@forn.Cnpj)</MudSelectItem>
+                                }
+                            </MudSelect>
+                            <MudTooltip Text="Cadastrar novo fornecedor">
+                                <MudIconButton Icon="@Icons.Material.Filled.AddCircleOutline" Color="Color.Primary"
+                                               OnClick="AbrirDialogNovoFornecedor" Class="ml-1" />
+                            </MudTooltip>
+                        </MudItem>
+                        <MudItem xs="12" md="3">
+                            <MudTextField @bind-Value="_novoCodigoFornecedor" Label="Cód. no Fornecedor" MaxLength="60" />
+                        </MudItem>
+                        <MudItem xs="6" md="2">
+                            <MudTextField @bind-Value="_novaUnidadeFornecedor" Label="UN Forn." MaxLength="20" />
+                        </MudItem>
+                        <MudItem xs="6" md="2" Class="d-flex justify-end">
+                            <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Add"
+                                       OnClick="AdicionarFornecedor" Disabled="_vinculandoFornecedor">
+                                Vincular
+                            </MudButton>
+                        </MudItem>
+                    </MudGrid>
+
+                    @if (_fornecedoresVinculados.Count > 0)
+                    {
+                        <MudTable Items="_fornecedoresVinculados" Dense="true" Hover="true" Elevation="0">
+                            <HeaderContent>
+                                <MudTh>Fornecedor</MudTh>
+                                <MudTh>Cód. no Fornecedor</MudTh>
+                                <MudTh>UN</MudTh>
+                                <MudTh Style="width: 70px;">Ações</MudTh>
+                            </HeaderContent>
+                            <RowTemplate>
+                                <MudTd>@context.FornecedorNome</MudTd>
+                                <MudTd><b>@context.CodigoProdutoFornecedor</b></MudTd>
+                                <MudTd>@(string.IsNullOrWhiteSpace(context.UnidadeMedidaFornecedor) ? "-" : context.UnidadeMedidaFornecedor)</MudTd>
+                                <MudTd>
+                                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                                   OnClick="@(() => RemoverFornecedor(context))" />
+                                </MudTd>
+                            </RowTemplate>
+                        </MudTable>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">Nenhum fornecedor vinculado a este produto.</MudText>
+                    }
+                </MudPaper>
+            </MudItem>
         </MudGrid>
 
         <div class="d-flex justify-end gap-3 mt-4">
+            @if (Id.HasValue)
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Secondary"
+                           StartIcon="@Icons.Material.Filled.SwapHoriz"
+                           OnClick="AbrirMovimentacaoEstoque">
+                    Movimentar Estoque
+                </MudButton>
+            }
             <MudButton Variant="Variant.Outlined" OnClick="@(() => Nav.NavigateTo("/cadastros/produtos"))">Cancelar</MudButton>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Salvar">Salvar</MudButton>
         </div>
     </MudPaper>
+
+    <MudDialog @bind-Visible="_dialogFornecedorAberto" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+        <TitleContent>
+            <MudText Typo="Typo.h6">
+                <MudIcon Icon="@Icons.Material.Filled.LocalShipping" Class="mr-2" Color="Color.Primary" />
+                Novo Fornecedor
+            </MudText>
+        </TitleContent>
+        <DialogContent>
+            <MudGrid Spacing="2">
+                <MudItem xs="12" Class="d-flex align-center">
+                    <MudTextField @bind-Value="_novoFornCnpj" Label="CNPJ *" Required="true" MaxLength="18"
+                                  Variant="Variant.Outlined" Immediate="true"
+                                  OnKeyUp="@(async (e) => { if (e.Key == "Enter") await BuscarFornecedorPorCnpj(); })" />
+                    <MudTooltip Text="Consultar CNPJ na Receita / BrasilAPI">
+                        <MudIconButton Icon="@Icons.Material.Filled.Search" Color="Color.Primary"
+                                       OnClick="BuscarFornecedorPorCnpj" Disabled="_buscandoCnpj" Class="ml-1" />
+                    </MudTooltip>
+                </MudItem>
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_novoFornRazaoSocial" Label="Razão Social *" Required="true" MaxLength="200"
+                                  Variant="Variant.Outlined" Immediate="true" />
+                </MudItem>
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_novoFornNomeFantasia" Label="Nome Fantasia" MaxLength="200"
+                                  Variant="Variant.Outlined" />
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudTextField @bind-Value="_novoFornTelefone" Label="Telefone" MaxLength="20"
+                                  Variant="Variant.Outlined" />
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudTextField @bind-Value="_novoFornEmail" Label="E-mail" MaxLength="150"
+                                  Variant="Variant.Outlined" />
+                </MudItem>
+            </MudGrid>
+        </DialogContent>
+        <DialogActions>
+            <MudButton OnClick="@(() => _dialogFornecedorAberto = false)" Disabled="_salvandoNovoFornecedor">Cancelar</MudButton>
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SalvarNovoFornecedor" Disabled="_salvandoNovoFornecedor">
+                @(_salvandoNovoFornecedor ? "Salvando..." : "Salvar")
+            </MudButton>
+        </DialogActions>
+    </MudDialog>
 }
 
 @code {
@@ -205,11 +330,27 @@ else
 
     private List<CategoriaDto> _categorias = new();
     private List<UnidadeMedidaDto> _unidades = new();
+    private List<FornecedorListItemDto> _fornecedoresDisponiveis = new();
+    private List<ProdutoFornecedorVinculoDto> _fornecedoresVinculados = new();
+    private int? _novoFornecedorId;
+    private string _novoCodigoFornecedor = string.Empty;
+    private string _novaUnidadeFornecedor = string.Empty;
+    private bool _vinculandoFornecedor = false;
+    private bool _dialogFornecedorAberto = false;
+    private bool _salvandoNovoFornecedor = false;
+    private bool _buscandoCnpj = false;
+    private string _novoFornRazaoSocial = string.Empty;
+    private string _novoFornCnpj = string.Empty;
+    private string _novoFornNomeFantasia = string.Empty;
+    private string _novoFornTelefone = string.Empty;
+    private string _novoFornEmail = string.Empty;
 
     protected override async Task OnInitializedAsync()
     {
         _categorias = await Mediator.Send(new GetCategoriasQuery(TipoCategoria.Produto));
         _unidades = await Mediator.Send(new GetUnidadesMedidaQuery(ApenasAtivas: true));
+        var fornResult = await Mediator.Send(new GetFornecedoresQuery(Ativo: true, TamanhoPagina: 500));
+        _fornecedoresDisponiveis = fornResult.Itens.ToList();
     }
 
     protected override async Task OnParametersSetAsync()
@@ -221,7 +362,7 @@ else
             if (result.Sucesso && result.Dados != null)
             {
                 var p = result.Dados;
-                _codigo = p.Codigo;
+                _codigo = p.Codigo ?? string.Empty;
                 _nome = p.Nome;
                 _descricao = p.Descricao ?? string.Empty;
                 _codigoBarras = p.CodigoBarras ?? string.Empty;
@@ -237,6 +378,7 @@ else
                 _cfop = p.Cfop ?? string.Empty;
                 _imagemUrl = p.ImagemUrl;
                 _ativo = p.Ativo;
+                _fornecedoresVinculados = p.Fornecedores;
             }
             _carregando = false;
         }
@@ -337,12 +479,223 @@ else
         }
     }
 
+    private void AbrirDialogNovoFornecedor()
+    {
+        _novoFornRazaoSocial = string.Empty;
+        _novoFornCnpj = string.Empty;
+        _novoFornNomeFantasia = string.Empty;
+        _novoFornTelefone = string.Empty;
+        _novoFornEmail = string.Empty;
+        _dialogFornecedorAberto = true;
+    }
+
+    private async Task BuscarFornecedorPorCnpj()
+    {
+        var cnpjLimpo = new string((_novoFornCnpj ?? string.Empty).Where(char.IsDigit).ToArray());
+        if (cnpjLimpo.Length != 14)
+        {
+            Snackbar.Add("Digite um CNPJ válido com 14 dígitos.", Severity.Warning);
+            return;
+        }
+
+        var existente = _fornecedoresDisponiveis.FirstOrDefault(f =>
+            new string((f.Cnpj ?? string.Empty).Where(char.IsDigit).ToArray()) == cnpjLimpo);
+        if (existente != null)
+        {
+            _novoFornecedorId = existente.Id;
+            _dialogFornecedorAberto = false;
+            Snackbar.Add($"Fornecedor '{existente.RazaoSocial}' já cadastrado e selecionado!", Severity.Info);
+            return;
+        }
+
+        _buscandoCnpj = true;
+        try
+        {
+            var dados = await CnpjService.ConsultarCnpjAsync(cnpjLimpo);
+            if (dados == null)
+            {
+                Snackbar.Add("CNPJ não encontrado na consulta online. Preencha manualmente.", Severity.Info);
+                return;
+            }
+
+            _novoFornCnpj = dados.Cnpj;
+            _novoFornRazaoSocial = dados.RazaoSocial;
+            _novoFornNomeFantasia = dados.NomeFantasia ?? string.Empty;
+            _novoFornTelefone = dados.Telefone ?? string.Empty;
+            _novoFornEmail = dados.Email ?? string.Empty;
+            Snackbar.Add("Dados do CNPJ carregados!", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao consultar CNPJ: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _buscandoCnpj = false;
+        }
+    }
+
+    private async Task SalvarNovoFornecedor()
+    {
+        if (string.IsNullOrWhiteSpace(_novoFornRazaoSocial) || string.IsNullOrWhiteSpace(_novoFornCnpj))
+        {
+            Snackbar.Add("Informe a Razão Social e o CNPJ do fornecedor.", Severity.Warning);
+            return;
+        }
+
+        _salvandoNovoFornecedor = true;
+        try
+        {
+            var result = await Mediator.Send(new CreateFornecedorCommand(
+                _novoFornRazaoSocial.Trim(),
+                string.IsNullOrWhiteSpace(_novoFornNomeFantasia) ? null : _novoFornNomeFantasia.Trim(),
+                _novoFornCnpj.Trim(),
+                null,
+                string.IsNullOrWhiteSpace(_novoFornEmail) ? null : _novoFornEmail.Trim(),
+                string.IsNullOrWhiteSpace(_novoFornTelefone) ? null : _novoFornTelefone.Trim(),
+                null, null, null, null));
+
+            if (result.Sucesso && result.Dados != null)
+            {
+                var fornResult = await Mediator.Send(new GetFornecedoresQuery(Ativo: true, TamanhoPagina: 500));
+                _fornecedoresDisponiveis = fornResult.Itens.ToList();
+                _novoFornecedorId = result.Dados.Id;
+                _dialogFornecedorAberto = false;
+                Snackbar.Add("Fornecedor cadastrado e selecionado!", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add(string.Join(", ", result.Erros), Severity.Error);
+            }
+        }
+        catch (FluentValidation.ValidationException vex)
+        {
+            var erros = vex.Errors.Select(e => e.ErrorMessage).Distinct();
+            Snackbar.Add($"Validação: {string.Join(" | ", erros)}", Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao cadastrar fornecedor: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _salvandoNovoFornecedor = false;
+        }
+    }
+
+    private async Task AbrirMovimentacaoEstoque()
+    {
+        if (!Id.HasValue) return;
+
+        var parameters = new DialogParameters<MovimentacaoEstoqueDialog>
+        {
+            { x => x.ProdutoIdPadrao, Id.Value }
+        };
+        var options = new DialogOptions { CloseButton = true, MaxWidth = MaxWidth.Medium, FullWidth = true };
+        await DialogService.ShowAsync<MovimentacaoEstoqueDialog>("Registrar Movimentação de Estoque", parameters, options);
+    }
+
+    private async Task AdicionarFornecedor()
+    {
+        if (!_novoFornecedorId.HasValue)
+        {
+            Snackbar.Add("Selecione um fornecedor.", Severity.Warning);
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_novoCodigoFornecedor))
+        {
+            Snackbar.Add("Informe o código do produto no fornecedor.", Severity.Warning);
+            return;
+        }
+
+        var forn = _fornecedoresDisponiveis.FirstOrDefault(f => f.Id == _novoFornecedorId.Value);
+        if (forn == null) return;
+
+        var codigo = _novoCodigoFornecedor.Trim();
+        var unidade = string.IsNullOrWhiteSpace(_novaUnidadeFornecedor) ? null : _novaUnidadeFornecedor.Trim();
+
+        if (!Id.HasValue)
+        {
+            if (_fornecedoresVinculados.Any(x => x.FornecedorId == forn.Id && x.CodigoProdutoFornecedor.Equals(codigo, StringComparison.OrdinalIgnoreCase)))
+            {
+                Snackbar.Add("Este código já foi adicionado para este fornecedor.", Severity.Warning);
+                return;
+            }
+
+            _fornecedoresVinculados.Add(new ProdutoFornecedorVinculoDto
+            {
+                FornecedorId = forn.Id,
+                FornecedorNome = forn.RazaoSocial,
+                FornecedorCnpj = forn.Cnpj,
+                CodigoProdutoFornecedor = codigo,
+                UnidadeMedidaFornecedor = unidade,
+                FatorConversao = 1.0m
+            });
+            _novoFornecedorId = null;
+            _novoCodigoFornecedor = string.Empty;
+            _novaUnidadeFornecedor = string.Empty;
+            return;
+        }
+
+        _vinculandoFornecedor = true;
+        try
+        {
+            var result = await Mediator.Send(new VincularProdutoFornecedorCommand(
+                Id.Value, forn.Id, codigo, null, unidade, 1.0m));
+
+            if (result.Sucesso && result.Dados != null)
+            {
+                _fornecedoresVinculados.Add(result.Dados);
+                _novoFornecedorId = null;
+                _novoCodigoFornecedor = string.Empty;
+                _novaUnidadeFornecedor = string.Empty;
+                Snackbar.Add("Fornecedor vinculado com sucesso!", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add(string.Join(", ", result.Erros), Severity.Error);
+            }
+        }
+        finally
+        {
+            _vinculandoFornecedor = false;
+        }
+    }
+
+    private async Task RemoverFornecedor(ProdutoFornecedorVinculoDto item)
+    {
+        if (!Id.HasValue || item.Id <= 0)
+        {
+            _fornecedoresVinculados.Remove(item);
+            return;
+        }
+
+        var result = await Mediator.Send(new RemoverProdutoFornecedorCommand(item.Id));
+        if (result.Sucesso)
+        {
+            _fornecedoresVinculados.Remove(item);
+            Snackbar.Add("Vínculo removido.", Severity.Info);
+        }
+        else
+        {
+            Snackbar.Add(string.Join(", ", result.Erros), Severity.Error);
+        }
+    }
+
     private async Task Salvar()
     {
+        if (string.IsNullOrWhiteSpace(_nome))
+        {
+            Snackbar.Add("Informe o Nome do Produto.", Severity.Warning);
+            return;
+        }
+
+        var codigoAuxiliar = string.IsNullOrWhiteSpace(_codigo) ? null : _codigo.Trim();
+
         if (Id.HasValue)
         {
             var result = await Mediator.Send(new UpdateProdutoCommand(
-                Id.Value, _codigo, _nome, _descricao, _categoriaId, _unidadeMedidaId,
+                Id.Value, codigoAuxiliar, _nome.Trim(), _descricao, _categoriaId, _unidadeMedidaId,
                 _precoVenda, _precoCusto, _estoqueMinimo, _controlaLote, _controlaSerie,
                 _ncm, _cest, _cfop, _codigoBarras, _ativo, _imagemUrl));
             if (result.Sucesso) { Snackbar.Add("Produto atualizado.", Severity.Success); Nav.NavigateTo("/cadastros/produtos"); }
@@ -351,10 +704,25 @@ else
         else
         {
             var result = await Mediator.Send(new CreateProdutoCommand(
-                _codigo, _nome, _descricao, _categoriaId, _unidadeMedidaId,
+                codigoAuxiliar, _nome.Trim(), _descricao, _categoriaId, _unidadeMedidaId,
                 _precoVenda, _precoCusto, _estoqueMinimo, _controlaLote, _controlaSerie,
                 _ncm, _cest, _cfop, _codigoBarras, _imagemUrl));
-            if (result.Sucesso) { Snackbar.Add("Produto cadastrado.", Severity.Success); Nav.NavigateTo("/cadastros/produtos"); }
+            if (result.Sucesso && result.Dados != null)
+            {
+                foreach (var forn in _fornecedoresVinculados)
+                {
+                    await Mediator.Send(new VincularProdutoFornecedorCommand(
+                        result.Dados.Id,
+                        forn.FornecedorId,
+                        forn.CodigoProdutoFornecedor,
+                        forn.DescricaoProdutoFornecedor,
+                        forn.UnidadeMedidaFornecedor,
+                        forn.FatorConversao));
+                }
+
+                Snackbar.Add($"Produto cadastrado! Código (ID): {result.Dados.Id}", Severity.Success);
+                Nav.NavigateTo("/cadastros/produtos");
+            }
             else Snackbar.Add(string.Join(", ", result.Erros), Severity.Error);
         }
     }

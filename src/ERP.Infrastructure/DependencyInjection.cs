@@ -131,6 +131,10 @@ public static class DependencyInjection
         {
             client.Timeout = TimeSpan.FromSeconds(10);
         });
+        services.AddHttpClient<ICnpjService, CnpjLookupService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
         services.AddHttpClient<IWebImageSearchService, WebImageSearchService>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(10);

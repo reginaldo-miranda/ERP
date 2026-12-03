@@ -1,8 +1,11 @@
 @page "/cadastros/produtos"
+@using ERP.Application.Cadastros.Categorias.DTOs
+@using ERP.Application.Cadastros.Categorias.Queries
 @using ERP.Application.Cadastros.Produtos.Commands
 @using ERP.Application.Cadastros.Produtos.DTOs
 @using ERP.Application.Cadastros.Produtos.Queries
 @using ERP.Application.Common.Models
+@using ERP.Domain.Core.Enums
 @using MediatR
 @inject IMediator Mediator
 @inject ISnackbar Snackbar
@@ -17,12 +20,28 @@
 
 <MudPaper Class="pa-4">
     <MudGrid Class="mb-3">
-        <MudItem xs="12" md="6">
-            <MudTextField @bind-Value="_busca" Label="Buscar por nome, código ou código de barras"
+        <MudItem xs="12" md="5">
+            <MudTextField @bind-Value="_busca" Label="Buscar por ID, código auxiliar, EAN, cód. fornecedor ou descrição"
                           Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Search"
                           OnAdornmentClick="Buscar" OnKeyUp="@(async (e) => { if (e.Key == "Enter") await Buscar(); })" />
         </MudItem>
-        <MudItem xs="12" md="6" Class="d-flex align-end justify-end">
+        <MudItem xs="12" md="3">
+            <MudSelect T="int?" Value="_categoriaId" Label="Categoria" Clearable="true"
+                       ValueChanged="@(async (int? val) => { _categoriaId = val; await Buscar(); })">
+                @foreach (var cat in _categorias)
+                {
+                    <MudSelectItem T="int?" Value="@cat.Id">@cat.Nome</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" md="2">
+            <MudSelect T="bool?" Value="_ativo" Label="Status" Clearable="true"
+                       ValueChanged="@(async (bool? val) => { _ativo = val; await Buscar(); })">
+                <MudSelectItem T="bool?" Value="true">Ativos</MudSelectItem>
+                <MudSelectItem T="bool?" Value="false">Inativos</MudSelectItem>
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" md="2" Class="d-flex align-end justify-end">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
                         OnClick="@(() => Nav.NavigateTo("/cadastros/produtos/novo"))">Novo Produto</MudButton>
         </MudItem>
@@ -47,7 +66,10 @@
                     }
                 </CellTemplate>
             </TemplateColumn>
-            <PropertyColumn Property="x => x.Codigo" Title="Código" />
+            <PropertyColumn Property="x => x.Id" Title="ID" />
+            <TemplateColumn Title="Cód. Auxiliar">
+                <CellTemplate><MudText>@(string.IsNullOrWhiteSpace(context.Item.Codigo) ? "-" : context.Item.Codigo)</MudText></CellTemplate>
+            </TemplateColumn>
             <PropertyColumn Property="x => x.Nome" Title="Nome" />
             <PropertyColumn Property="x => x.CategoriaNome" Title="Categoria" />
             <PropertyColumn Property="x => x.UnidadeSigla" Title="UN" />
@@ -78,12 +100,20 @@
     private PaginatedList<ProdutoListItemDto>? _resultado;
     private bool _carregando = true;
     private string _busca = string.Empty;
+    private int? _categoriaId;
+    private bool? _ativo;
+    private List<CategoriaDto> _categorias = new();
 
-    protected override async Task OnInitializedAsync() => await Buscar();
+    protected override async Task OnInitializedAsync()
+    {
+        _categorias = await Mediator.Send(new GetCategoriasQuery(TipoCategoria.Produto));
+        await Buscar();
+    }
+
     private async Task Buscar()
     {
         _carregando = true;
-        _resultado = await Mediator.Send(new GetProdutosQuery(_busca));
+        _resultado = await Mediator.Send(new GetProdutosQuery(_busca, _categoriaId, _ativo));
         _carregando = false;
     }
     private async Task Desativar(int id)

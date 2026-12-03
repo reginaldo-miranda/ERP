@@ -17,7 +17,19 @@ public class GetProdutosQueryHandler : IRequestHandler<GetProdutosQuery, Paginat
     {
         var query = _context.Produtos.AsQueryable();
         if (!string.IsNullOrWhiteSpace(request.Busca))
-            query = query.Where(p => p.Nome.Contains(request.Busca) || p.Codigo.Contains(request.Busca) || (p.CodigoBarras != null && p.CodigoBarras.Contains(request.Busca)));
+        {
+            var busca = request.Busca.Trim();
+            var buscaLower = busca.ToLower();
+            bool temId = int.TryParse(busca, out int idBusca);
+
+            query = query.Where(p =>
+                (temId && p.Id == idBusca) ||
+                p.Nome.ToLower().Contains(buscaLower) ||
+                (p.Descricao != null && p.Descricao.ToLower().Contains(buscaLower)) ||
+                (p.Codigo != null && p.Codigo.ToLower().Contains(buscaLower)) ||
+                (p.CodigoBarras != null && p.CodigoBarras.ToLower().Contains(buscaLower)) ||
+                _context.ProdutosFornecedores.Any(pf => pf.ProdutoId == p.Id && pf.CodigoProdutoFornecedor.ToLower().Contains(buscaLower)));
+        }
         if (request.CategoriaId.HasValue) query = query.Where(p => p.CategoriaId == request.CategoriaId.Value);
         if (request.Ativo.HasValue) query = query.Where(p => p.Ativo == request.Ativo.Value);
 

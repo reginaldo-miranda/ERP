@@ -250,6 +250,7 @@
 
     private async Task Salvar()
     {
+        if (_salvando) return;
         await _form.ValidateAsync();
         if (!_isValid || _quantidade <= 0) return;
 

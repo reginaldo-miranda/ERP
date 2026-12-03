@@ -107,7 +107,7 @@ public class PdvQueriesHandler :
             var termo = request.Busca.Trim().ToLower();
             query = query.Where(p =>
                 p.Nome.ToLower().Contains(termo) ||
-                p.Codigo.ToLower().Contains(termo) ||
+                (p.Codigo != null && p.Codigo.ToLower().Contains(termo)) ||
                 (p.CodigoBarras != null && p.CodigoBarras.ToLower().Contains(termo)));
         }
 
@@ -117,7 +117,7 @@ public class PdvQueriesHandler :
             .Select(p => new ProdutoPdvDto
             {
                 Id = p.Id,
-                Codigo = p.Codigo,
+                Codigo = p.Codigo ?? p.Id.ToString(),
                 CodigoBarras = p.CodigoBarras,
                 Nome = p.Nome,
                 PrecoVenda = p.PrecoVenda,

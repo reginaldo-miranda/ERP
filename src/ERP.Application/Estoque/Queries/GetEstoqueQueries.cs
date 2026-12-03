@@ -254,7 +254,7 @@ public class GetEstoqueQueriesHandler :
             query = query.Where(n =>
                 n.Numero.ToLower().Contains(termo) ||
                 n.Produto.Nome.ToLower().Contains(termo) ||
-                n.Produto.Codigo.ToLower().Contains(termo)
+                (n.Produto.Codigo != null && n.Produto.Codigo.ToLower().Contains(termo))
             );
         }
 
@@ -265,7 +265,7 @@ public class GetEstoqueQueriesHandler :
                 n.Id,
                 n.ProdutoId,
                 n.Produto.Nome,
-                n.Produto.Codigo,
+                n.Produto.Codigo ?? n.ProdutoId.ToString(),
                 n.DepositoId,
                 n.Deposito.Nome,
                 n.LoteId,
