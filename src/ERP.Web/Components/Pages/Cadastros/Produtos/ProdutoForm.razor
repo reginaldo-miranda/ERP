@@ -1,5 +1,6 @@
 @page "/cadastros/produtos/novo"
 @page "/cadastros/produtos/{Id:int}"
+@using ERP.Application.Cadastros.Categorias.Commands
 @using ERP.Application.Cadastros.Categorias.DTOs
 @using ERP.Application.Cadastros.Categorias.Queries
 @using ERP.Application.Cadastros.Fornecedores.Commands
@@ -8,6 +9,7 @@
 @using ERP.Application.Cadastros.Produtos.Commands
 @using ERP.Application.Cadastros.Produtos.DTOs
 @using ERP.Application.Cadastros.Produtos.Queries
+@using ERP.Application.Cadastros.UnidadesMedida.Commands
 @using ERP.Application.Cadastros.UnidadesMedida.DTOs
 @using ERP.Application.Cadastros.UnidadesMedida.Queries
 @using ERP.Application.Common.Interfaces
@@ -130,23 +132,31 @@ else
                 </MudPaper>
             </MudItem>
 
-            <MudItem xs="12" md="6">
-                <MudSelect T="int?" @bind-Value="_categoriaId" Label="Categoria">
+            <MudItem xs="12" md="6" Class="d-flex align-center">
+                <MudSelect T="int?" @bind-Value="_categoriaId" Label="Categoria" Class="flex-grow-1">
                     <MudSelectItem T="int?" Value="null">Nenhuma</MudSelectItem>
                     @foreach (var c in _categorias)
                     {
                         <MudSelectItem T="int?" Value="@((int?)c.Id)">@c.Nome</MudSelectItem>
                     }
                 </MudSelect>
+                <MudTooltip Text="Cadastrar nova categoria">
+                    <MudIconButton Icon="@Icons.Material.Filled.AddCircleOutline" Color="Color.Primary"
+                                   OnClick="AbrirDialogNovaCategoria" Class="ml-1" />
+                </MudTooltip>
             </MudItem>
-            <MudItem xs="12" md="6">
-                <MudSelect T="int?" @bind-Value="_unidadeMedidaId" Label="Unidade de Medida">
+            <MudItem xs="12" md="6" Class="d-flex align-center">
+                <MudSelect T="int?" @bind-Value="_unidadeMedidaId" Label="Unidade de Medida" Class="flex-grow-1">
                     <MudSelectItem T="int?" Value="null">Nenhuma</MudSelectItem>
                     @foreach (var u in _unidades)
                     {
                         <MudSelectItem T="int?" Value="@((int?)u.Id)">@u.Sigla - @u.Descricao</MudSelectItem>
                     }
                 </MudSelect>
+                <MudTooltip Text="Cadastrar nova unidade de medida">
+                    <MudIconButton Icon="@Icons.Material.Filled.AddCircleOutline" Color="Color.Primary"
+                                   OnClick="AbrirDialogNovaUnidade" Class="ml-1" />
+                </MudTooltip>
             </MudItem>
 
             <MudItem xs="12" md="4">
@@ -330,6 +340,52 @@ else
             </MudButton>
         </DialogActions>
     </MudDialog>
+
+    <MudDialog @bind-Visible="_dialogCategoriaAberto" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+        <TitleContent>
+            <MudText Typo="Typo.h6">
+                <MudIcon Icon="@Icons.Material.Filled.Category" Class="mr-2" Color="Color.Primary" />
+                Nova Categoria
+            </MudText>
+        </TitleContent>
+        <DialogContent>
+            <MudTextField @bind-Value="_novaCategoriaNome" Label="Nome da Categoria *" Required="true" MaxLength="100"
+                          Variant="Variant.Outlined" Immediate="true" />
+        </DialogContent>
+        <DialogActions>
+            <MudButton OnClick="@(() => _dialogCategoriaAberto = false)" Disabled="_salvandoNovaCategoria">Cancelar</MudButton>
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SalvarNovaCategoria" Disabled="_salvandoNovaCategoria">
+                @(_salvandoNovaCategoria ? "Salvando..." : "Salvar")
+            </MudButton>
+        </DialogActions>
+    </MudDialog>
+
+    <MudDialog @bind-Visible="_dialogUnidadeAberto" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+        <TitleContent>
+            <MudText Typo="Typo.h6">
+                <MudIcon Icon="@Icons.Material.Filled.Straighten" Class="mr-2" Color="Color.Primary" />
+                Nova Unidade de Medida
+            </MudText>
+        </TitleContent>
+        <DialogContent>
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="4">
+                    <MudTextField @bind-Value="_novaUnidadeSigla" Label="Sigla *" Required="true" MaxLength="10"
+                                  Placeholder="Ex: UN, KG, CX" Variant="Variant.Outlined" Immediate="true" />
+                </MudItem>
+                <MudItem xs="12" sm="8">
+                    <MudTextField @bind-Value="_novaUnidadeDescricao" Label="Descrição *" Required="true" MaxLength="100"
+                                  Placeholder="Ex: Unidade, Quilograma" Variant="Variant.Outlined" Immediate="true" />
+                </MudItem>
+            </MudGrid>
+        </DialogContent>
+        <DialogActions>
+            <MudButton OnClick="@(() => _dialogUnidadeAberto = false)" Disabled="_salvandoNovaUnidade">Cancelar</MudButton>
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SalvarNovaUnidade" Disabled="_salvandoNovaUnidade">
+                @(_salvandoNovaUnidade ? "Salvando..." : "Salvar")
+            </MudButton>
+        </DialogActions>
+    </MudDialog>
 }
 
 @code {
@@ -369,6 +425,13 @@ else
     private bool _vinculandoFornecedor = false;
     private bool _dialogFornecedorAberto = false;
     private bool _salvandoNovoFornecedor = false;
+    private bool _dialogCategoriaAberto = false;
+    private bool _salvandoNovaCategoria = false;
+    private string _novaCategoriaNome = string.Empty;
+    private bool _dialogUnidadeAberto = false;
+    private bool _salvandoNovaUnidade = false;
+    private string _novaUnidadeSigla = string.Empty;
+    private string _novaUnidadeDescricao = string.Empty;
     private bool _buscandoCnpj = false;
     private string _novoFornRazaoSocial = string.Empty;
     private string _novoFornCnpj = string.Empty;
@@ -797,6 +860,79 @@ else
     {
         _ncm = item.Codigo;
         _ncmsSugeridos.Clear();
+    }
+
+    private void AbrirDialogNovaCategoria()
+    {
+        _novaCategoriaNome = string.Empty;
+        _dialogCategoriaAberto = true;
+    }
+
+    private async Task SalvarNovaCategoria()
+    {
+        if (string.IsNullOrWhiteSpace(_novaCategoriaNome))
+        {
+            Snackbar.Add("Informe o nome da categoria.", Severity.Warning);
+            return;
+        }
+
+        _salvandoNovaCategoria = true;
+        try
+        {
+            var result = await Mediator.Send(new CreateCategoriaCommand(_novaCategoriaNome.Trim(), TipoCategoria.Produto));
+            if (result.Sucesso && result.Dados != null)
+            {
+                _categorias = await Mediator.Send(new GetCategoriasQuery(TipoCategoria.Produto));
+                _categoriaId = result.Dados.Id;
+                _dialogCategoriaAberto = false;
+                Snackbar.Add($"Categoria '{result.Dados.Nome}' cadastrada!", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add(string.Join(", ", result.Erros), Severity.Error);
+            }
+        }
+        finally
+        {
+            _salvandoNovaCategoria = false;
+        }
+    }
+
+    private void AbrirDialogNovaUnidade()
+    {
+        _novaUnidadeSigla = string.Empty;
+        _novaUnidadeDescricao = string.Empty;
+        _dialogUnidadeAberto = true;
+    }
+
+    private async Task SalvarNovaUnidade()
+    {
+        if (string.IsNullOrWhiteSpace(_novaUnidadeSigla) || string.IsNullOrWhiteSpace(_novaUnidadeDescricao))
+        {
+            Snackbar.Add("Informe a sigla e a descrição da unidade de medida.", Severity.Warning);
+            return;
+        }
+
+        _salvandoNovaUnidade = true;
+        try
+        {
+            var result = await Mediator.Send(new CreateUnidadeMedidaCommand(_novaUnidadeSigla.Trim().ToUpperInvariant(), _novaUnidadeDescricao.Trim()));
+            if (result.Sucesso && result.Dados != null)
+            {
+                _unidades = await Mediator.Send(new GetUnidadesMedidaQuery(ApenasAtivas: true));
+                _unidadeMedidaId = result.Dados.Id;
+                _dialogUnidadeAberto = false;
+                Snackbar.Add($"Unidade '{result.Dados.Sigla}' cadastrada!", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add(string.Join(", ", result.Erros), Severity.Error);
+            }
+        }
+        finally
+        {
+            _salvandoNovaUnidade = false;
+        }
     }
 
     private async Task Salvar()
