@@ -1,0 +1,9 @@
+:80 {
+	reverse_proxy erp-web:5000
+}
+
+# Quando apontar o DNS de erp.netuno.com.br para 177.153.35.25,
+# descomente o bloco abaixo (e recarregue o caddy) para HTTPS automático:
+# erp.netuno.com.br {
+# 	reverse_proxy erp-web:5000
+# }

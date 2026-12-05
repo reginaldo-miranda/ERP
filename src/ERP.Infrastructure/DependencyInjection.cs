@@ -139,6 +139,10 @@ public static class DependencyInjection
         {
             client.Timeout = TimeSpan.FromSeconds(10);
         });
+        services.AddHttpClient<IProdutoLookupService, ProdutoLookupService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
 
         // Integração com api_integracoes (Marketplaces)
         services.Configure<ERP.Infrastructure.Services.Marketplaces.ApiIntegracoesOptions>(

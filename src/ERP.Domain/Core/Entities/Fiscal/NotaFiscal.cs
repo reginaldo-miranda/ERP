@@ -76,6 +76,8 @@ public class NotaFiscal : BaseEmpresaEntity, IAggregateRoot
     public int? EntradaMercadoriaId { get; set; }
     public EntradaMercadoria? EntradaMercadoria { get; set; }
 
+    public int? VendaPdvId { get; set; }
+
     // --- Totais e Bases Tributárias da Nota ---
     public decimal ValorProdutos { get; set; }
     public decimal ValorFrete { get; set; }

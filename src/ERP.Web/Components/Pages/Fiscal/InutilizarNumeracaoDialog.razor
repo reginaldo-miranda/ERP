@@ -1,0 +1,104 @@
+@using ERP.Application.Fiscal.Commands
+@using ERP.Domain.Core.Enums
+@using MediatR
+@inject IMediator Mediator
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            <MudIcon Icon="@Icons.Material.Filled.Block" Class="mr-2" Color="Color.Warning" />
+            Inutilizar Faixa de Numeração
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudAlert Severity="Severity.Info" Class="mb-3" Dense="true">
+            Use esta operação para inutilizar números de NF-e ou NFC-e que foram pulados ou não utilizados e não serão mais emitidos.
+        </MudAlert>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6">
+                <MudSelect T="ModeloDocumentoFiscal" Label="Modelo *" @bind-Value="_modelo" Variant="Variant.Outlined" Dense="true">
+                    <MudSelectItem T="ModeloDocumentoFiscal" Value="ModeloDocumentoFiscal.NFCe">NFC-e (65)</MudSelectItem>
+                    <MudSelectItem T="ModeloDocumentoFiscal" Value="ModeloDocumentoFiscal.NFe">NF-e (55)</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudNumericField T="int" Label="Série *" @bind-Value="_serie" Min="1" Max="999" Variant="Variant.Outlined" Dense="true" />
+            </MudItem>
+            <MudItem xs="6">
+                <MudNumericField T="int" Label="Número Inicial *" @bind-Value="_numeroInicial" Min="1" Variant="Variant.Outlined" Dense="true" />
+            </MudItem>
+            <MudItem xs="6">
+                <MudNumericField T="int" Label="Número Final *" @bind-Value="_numeroFinal" Min="1" Variant="Variant.Outlined" Dense="true" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_justificativa" Label="Justificativa (mín. 15 caracteres) *"
+                              Lines="3" Variant="Variant.Outlined" Dense="true"
+                              Placeholder="Ex: Quebra de sequência na numeração devido a falha no sistema." />
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => MudDialog.Cancel())" Disabled="_enviando">Cancelar</MudButton>
+        <MudButton Color="Color.Warning" Variant="Variant.Filled" OnClick="Confirmar" Disabled="_enviando">
+            @if (_enviando)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                <span>Inutilizando...</span>
+            }
+            else
+            {
+                <span>Inutilizar Numeração</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    private ModeloDocumentoFiscal _modelo = ModeloDocumentoFiscal.NFCe;
+    private int _serie = 1;
+    private int _numeroInicial = 1;
+    private int _numeroFinal = 1;
+    private string _justificativa = string.Empty;
+    private bool _enviando;
+
+    private async Task Confirmar()
+    {
+        if (_numeroInicial <= 0 || _numeroFinal < _numeroInicial)
+        {
+            Snackbar.Add("Informe uma faixa de numeração válida (final >= inicial).", Severity.Warning);
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_justificativa) || _justificativa.Trim().Length < 15)
+        {
+            Snackbar.Add("A justificativa deve conter pelo menos 15 caracteres.", Severity.Warning);
+            return;
+        }
+
+        _enviando = true;
+        try
+        {
+            var res = await Mediator.Send(new InutilizarNumeracaoCommand(_modelo, _serie, _numeroInicial, _numeroFinal, _justificativa));
+            if (res.Sucesso)
+            {
+                var extra = res.NotasLocaisAtualizadas > 0 ? $" ({res.NotasLocaisAtualizadas} nota(s) local(is) marcada(s) como Inutilizada)" : "";
+                Snackbar.Add($"{res.Mensagem}{extra}", Severity.Success);
+                MudDialog.Close(DialogResult.Ok(res));
+            }
+            else
+            {
+                Snackbar.Add(res.Mensagem, Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao inutilizar numeração: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _enviando = false;
+        }
+    }
+}

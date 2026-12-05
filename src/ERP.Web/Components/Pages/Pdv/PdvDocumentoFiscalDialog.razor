@@ -1,0 +1,65 @@
+@using ERP.Domain.Core.Enums
+
+<MudDialog MaxWidth="MaxWidth.ExtraSmall" FullWidth="true">
+    <TitleContent>
+        <div class="d-flex align-center">
+            <MudIcon Icon="@Icons.Material.Filled.ReceiptLong" Color="Color.Primary" Class="mr-2" />
+            <MudText Typo="Typo.h6">Documento Fiscal</MudText>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+            Escolha qual documento fiscal deseja emitir ao finalizar esta venda:
+        </MudText>
+        <div class="d-flex flex-column gap-2">
+            <MudButton Variant="@(ModeloAtual == ModeloDocumentoFiscal.NFCe ? Variant.Filled : Variant.Outlined)"
+                       Color="Color.Primary"
+                       Size="Size.Large"
+                       FullWidth="true"
+                       StartIcon="@Icons.Material.Filled.Receipt"
+                       OnClick="@(() => Selecionar(ModeloDocumentoFiscal.NFCe))">
+                <div class="d-flex flex-column align-start text-left">
+                    <span><b>NFC-e</b> — Cupom Fiscal Eletrônico</span>
+                    <span style="font-size: 11px; opacity: 0.8;">Consumidor final no balcão (Modelo 65)</span>
+                </div>
+            </MudButton>
+
+            <MudButton Variant="@(ModeloAtual == ModeloDocumentoFiscal.NFe ? Variant.Filled : Variant.Outlined)"
+                       Color="Color.Secondary"
+                       Size="Size.Large"
+                       FullWidth="true"
+                       StartIcon="@Icons.Material.Filled.Description"
+                       OnClick="@(() => Selecionar(ModeloDocumentoFiscal.NFe))">
+                <div class="d-flex flex-column align-start text-left">
+                    <span><b>NF-e</b> — Nota Fiscal Eletrônica</span>
+                    <span style="font-size: 11px; opacity: 0.8;">Venda com destinatário completo (Modelo 55)</span>
+                </div>
+            </MudButton>
+
+            <MudButton Variant="@(ModeloAtual == null ? Variant.Filled : Variant.Outlined)"
+                       Color="Color.Default"
+                       Size="Size.Medium"
+                       FullWidth="true"
+                       StartIcon="@Icons.Material.Filled.Block"
+                       OnClick="@(() => Selecionar(null))">
+                Sem Documento Fiscal (Comprovante simples)
+            </MudButton>
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => MudDialog.Cancel())">Cancelar</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public ModeloDocumentoFiscal? ModeloAtual { get; set; }
+
+    private void Selecionar(ModeloDocumentoFiscal? modelo)
+    {
+        MudDialog.Close(DialogResult.Ok(modelo));
+    }
+}

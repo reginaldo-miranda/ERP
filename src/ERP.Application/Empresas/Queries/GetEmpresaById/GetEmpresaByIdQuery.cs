@@ -41,6 +41,7 @@ public class GetEmpresaByIdQueryHandler : IRequestHandler<GetEmpresaByIdQuery, E
             Cidade = e.Cidade,
             Uf = e.Uf,
             Cep = e.Cep,
+            CodigoIbgeMunicipio = e.CodigoIbgeMunicipio,
             RegimeTributario = e.RegimeTributario,
             MetodoCusteio = e.MetodoCusteio,
             LogoUrl = e.LogoUrl,

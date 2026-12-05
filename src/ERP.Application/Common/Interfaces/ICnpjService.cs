@@ -13,6 +13,7 @@ public class CnpjConsultaDto
     public string Cnpj { get; set; } = string.Empty;
     public string RazaoSocial { get; set; } = string.Empty;
     public string? NomeFantasia { get; set; }
+    public string? InscricaoEstadual { get; set; }
     public string? Email { get; set; }
     public string? Telefone { get; set; }
     public string? Cep { get; set; }

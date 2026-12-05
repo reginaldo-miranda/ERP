@@ -1,5 +1,9 @@
 @page "/fiscal/configuracoes"
 @page "/fiscal/regras"
+@using ERP.Application.Common.Interfaces
+@using ERP.Application.Empresas.Commands.AtualizarEmpresa
+@using ERP.Application.Empresas.DTOs
+@using ERP.Application.Empresas.Queries.GetEmpresaById
 @using ERP.Application.Fiscal.Commands
 @using ERP.Application.Fiscal.DTOs
 @using ERP.Application.Fiscal.Queries
@@ -8,6 +12,8 @@
 @inject IMediator Mediator
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
+@inject ICurrentEmpresaService CurrentEmpresaService
+@inject ICepService CepService
 
 <PageTitle>Configurações Fiscais &amp; Regras Tributárias - ERP</PageTitle>
 
@@ -25,6 +31,209 @@
 
 <MudCard Elevation="2">
     <MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" Color="Color.Primary">
+        <!-- Aba 0: Central Unificada de Emissão NF-e / NFC-e (api_nfe) -->
+        <MudTabPanel Text="Emissão NF-e / NFC-e" Icon="@Icons.Material.Filled.RocketLaunch">
+            <div class="pa-4" style="max-width: 1050px;">
+                <!-- Card de Prontidão e Sincronização api_nfe -->
+                <MudCard Elevation="1" Class="pa-4 mb-4" Style="border-left: 5px solid var(--mud-palette-primary);">
+                    <div class="d-flex flex-wrap justify-space-between align-center gap-2">
+                        <div>
+                            <MudText Typo="Typo.subtitle1" Class="font-weight-bold">
+                                Status do Emissor Fiscal (api_nfe)
+                            </MudText>
+                            @if (_statusApiNfe != null)
+                            {
+                                <div class="d-flex align-center gap-2 mt-1">
+                                    <MudChip T="string" Size="Size.Small" Color="@(_statusApiNfe.Online && _statusApiNfe.CodigoStatus == 107 ? Color.Success : Color.Warning)" Variant="Variant.Filled">
+                                        @(_statusApiNfe.Online ? "Online" : "Offline") (@_statusApiNfe.Ambiente)
+                                    </MudChip>
+                                    <MudText Typo="Typo.body2" Color="Color.Secondary">@_statusApiNfe.Motivo (@_statusApiNfe.TempoRespostaMs ms)</MudText>
+                                </div>
+                            }
+                            else
+                            {
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">Verificando conexão com o microsserviço fiscal...</MudText>
+                            }
+                        </div>
+                        <div class="d-flex gap-2">
+                            <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Sync"
+                                       OnClick="SincronizarETestarApiNfe" Disabled="_sincronizandoApiNfe">
+                                @(_sincronizandoApiNfe ? "Sincronizando..." : "Sincronizar & Verificar")
+                            </MudButton>
+                        </div>
+                    </div>
+
+                    <MudDivider Class="my-3" />
+
+                    <div class="d-flex flex-wrap gap-3">
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
+                                 Color="@(!string.IsNullOrWhiteSpace(_empresaEmitente?.Cnpj) && !string.IsNullOrWhiteSpace(_empresaEmitente?.Uf) && _empresaEmitente?.CodigoIbgeMunicipio > 0 ? Color.Success : Color.Warning)"
+                                 Icon="@Icons.Material.Filled.Business">
+                            Emitente (CNPJ/UF/IBGE)
+                        </MudChip>
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
+                                 Color="@(_certificadoAtual != null && !_certificadoAtual.EstaExpirado ? Color.Success : Color.Warning)"
+                                 Icon="@Icons.Material.Filled.Badge">
+                            Certificado A1
+                        </MudChip>
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
+                                 Color="@(!string.IsNullOrWhiteSpace(_regimeCommand.IdCscToken) && !string.IsNullOrWhiteSpace(_regimeCommand.CodigoCsc) ? Color.Success : Color.Info)"
+                                 Icon="@Icons.Material.Filled.QrCode2">
+                            CSC NFC-e
+                        </MudChip>
+                    </div>
+                </MudCard>
+
+                @if (_empresaEmitente != null)
+                {
+                    <!-- Seção 1: Dados do Emitente -->
+                    <MudCard Elevation="1" Class="pa-4 mb-4">
+                        <MudText Typo="Typo.subtitle1" Class="font-weight-bold mb-3">1. Dados do Emitente (Empresa)</MudText>
+                        <MudGrid Spacing="2">
+                            <MudItem xs="12" sm="4">
+                                <MudTextField @bind-Value="_empresaEmitente.Cnpj" Label="CNPJ (14 dígitos) *" Variant="Variant.Outlined" Dense="true" MaxLength="18" />
+                            </MudItem>
+                            <MudItem xs="12" sm="8">
+                                <MudTextField @bind-Value="_empresaEmitente.RazaoSocial" Label="Razão Social *" Variant="Variant.Outlined" Dense="true" />
+                            </MudItem>
+                            <MudItem xs="12" sm="4">
+                                <MudTextField @bind-Value="_empresaEmitente.NomeFantasia" Label="Nome Fantasia" Variant="Variant.Outlined" Dense="true" />
+                            </MudItem>
+                            <MudItem xs="6" sm="4">
+                                <MudTextField @bind-Value="_empresaEmitente.InscricaoEstadual" Label="Inscrição Estadual (IE)" Variant="Variant.Outlined" Dense="true" />
+                            </MudItem>
+                            <MudItem xs="6" sm="4">
+                                <MudTextField @bind-Value="_empresaEmitente.InscricaoMunicipal" Label="Inscrição Municipal (IM)" Variant="Variant.Outlined" Dense="true" />
+                            </MudItem>
+                            <MudItem xs="12" sm="5">
+                                <MudTextField @bind-Value="_empresaEmitente.Logradouro" Label="Logradouro *" Variant="Variant.Outlined" Dense="true" />
+                            </MudItem>
+                            <MudItem xs="4" sm="2">
+                                <MudTextField @bind-Value="_empresaEmitente.Numero" Label="Número *" Variant="Variant.Outlined" Dense="true" />
+                            </MudItem>
+                            <MudItem xs="8" sm="5">
+                                <MudTextField @bind-Value="_empresaEmitente.Bairro" Label="Bairro *" Variant="Variant.Outlined" Dense="true" />
+                            </MudItem>
+                            <MudItem xs="12" sm="4">
+                                <MudTextField @bind-Value="_empresaEmitente.Cidade" Label="Cidade *" Variant="Variant.Outlined" Dense="true"
+                                              OnBlur="PreencherIbgeSeVazioAsync" />
+                            </MudItem>
+                            <MudItem xs="4" sm="2">
+                                <MudTextField @bind-Value="_empresaEmitente.Uf" Label="UF *" Variant="Variant.Outlined" Dense="true" MaxLength="2"
+                                              OnBlur="PreencherIbgeSeVazioAsync" />
+                            </MudItem>
+                            <MudItem xs="8" sm="3" Class="d-flex align-center">
+                                <MudNumericField T="int?" @bind-Value="_empresaEmitente.CodigoIbgeMunicipio" Label="Cód. IBGE Município *" Variant="Variant.Outlined" Dense="true" HelperText="7 dígitos (ex: 3550308)" />
+                                <MudIconButton Icon="@Icons.Material.Filled.TravelExplore" Color="Color.Primary" OnClick="BuscarIbgeManualAsync"
+                                               Disabled="_buscandoIbge" Title="Buscar Cód. IBGE automático" Class="ml-1" />
+                            </MudItem>
+                            <MudItem xs="6" sm="3" Class="d-flex align-center">
+                                <MudTextField @bind-Value="_empresaEmitente.Cep" Label="CEP *" Variant="Variant.Outlined" Dense="true"
+                                              OnBlur="BuscarCepAsync" />
+                                <MudIconButton Icon="@Icons.Material.Filled.Search" Color="Color.Primary" OnClick="BuscarCepAsync"
+                                               Disabled="_buscandoIbge" Title="Buscar CEP e IBGE" Class="ml-1" />
+                            </MudItem>
+                        </MudGrid>
+                    </MudCard>
+                }
+
+                <!-- Seção 2: Parâmetros Fiscais, Numeração e Opções api_nfe -->
+                <MudCard Elevation="1" Class="pa-4 mb-4">
+                    <MudText Typo="Typo.subtitle1" Class="font-weight-bold mb-3">2. Parâmetros Fiscais, Séries, CSC e Opções do Emissor</MudText>
+                    <MudGrid Spacing="2">
+                        <MudItem xs="12" sm="6">
+                            <MudSelect T="RegimeTributarioEmpresa" Label="Regime Tributário (CRT) *" @bind-Value="_regimeCommand.Regime" Variant="Variant.Outlined" Dense="true">
+                                <MudSelectItem T="RegimeTributarioEmpresa" Value="RegimeTributarioEmpresa.SimplesNacional">Simples Nacional (1)</MudSelectItem>
+                                <MudSelectItem T="RegimeTributarioEmpresa" Value="RegimeTributarioEmpresa.SimplesNacionalExcesso">Simples Nacional Excesso (2)</MudSelectItem>
+                                <MudSelectItem T="RegimeTributarioEmpresa" Value="RegimeTributarioEmpresa.RegimeNormal">Regime Normal - Lucro Presumido/Real (3)</MudSelectItem>
+                                <MudSelectItem T="RegimeTributarioEmpresa" Value="RegimeTributarioEmpresa.MEI">MEI</MudSelectItem>
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudSelect T="AmbienteFiscal" Label="Ambiente SEFAZ *" @bind-Value="_regimeCommand.Ambiente" Variant="Variant.Outlined" Dense="true">
+                                <MudSelectItem T="AmbienteFiscal" Value="AmbienteFiscal.Homologacao">Homologação (Testes)</MudSelectItem>
+                                <MudSelectItem T="AmbienteFiscal" Value="AmbienteFiscal.Producao">Produção (Validade Jurídica)</MudSelectItem>
+                            </MudSelect>
+                        </MudItem>
+
+                        <MudItem xs="6" sm="3">
+                            <MudNumericField T="int" Label="Série NF-e (55)" @bind-Value="_regimeCommand.SerieNFePadrao" Min="1" Max="999" Variant="Variant.Outlined" Dense="true" />
+                        </MudItem>
+                        <MudItem xs="6" sm="3">
+                            <MudNumericField T="int" Label="Último Nº NF-e" @bind-Value="_regimeCommand.UltimoNumeroNFe" Min="0" Variant="Variant.Outlined" Dense="true" />
+                        </MudItem>
+                        <MudItem xs="6" sm="3">
+                            <MudNumericField T="int" Label="Série NFC-e (65)" @bind-Value="_regimeCommand.SerieNFCePadrao" Min="1" Max="999" Variant="Variant.Outlined" Dense="true" />
+                        </MudItem>
+                        <MudItem xs="6" sm="3">
+                            <MudNumericField T="int" Label="Último Nº NFC-e" @bind-Value="_regimeCommand.UltimoNumeroNFCe" Min="0" Variant="Variant.Outlined" Dense="true" />
+                        </MudItem>
+
+                        <MudItem xs="12" sm="4">
+                            <MudTextField @bind-Value="_regimeCommand.IdCscToken" Label="Id Token CSC (NFC-e)" Placeholder="Ex: 000001" Variant="Variant.Outlined" Dense="true" />
+                        </MudItem>
+                        <MudItem xs="12" sm="8">
+                            <MudTextField @bind-Value="_regimeCommand.CodigoCsc" Label="Código CSC Alfanumérico (NFC-e)" Variant="Variant.Outlined" Dense="true" />
+                        </MudItem>
+
+                        <MudItem xs="12" sm="6">
+                            <MudSwitch T="bool" @bind-Value="_regimeCommand.AutoContingency" Color="Color.Primary"
+                                       Label="Contingência Automática Offline (NFC-e)" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudSwitch T="bool" @bind-Value="_regimeCommand.ReformaAtiva" Color="Color.Secondary"
+                                       Label="Reforma Tributária Ativa (IBS / CBS)" />
+                        </MudItem>
+                    </MudGrid>
+
+                    <div class="mt-4 d-flex gap-2">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save"
+                                   OnClick="SalvarConfiguracaoUnificada" Disabled="_salvandoUnificado">
+                            @(_salvandoUnificado ? "Salvando e Sincronizando..." : "Salvar Tudo e Sincronizar com api_nfe")
+                        </MudButton>
+                    </div>
+                </MudCard>
+
+                <!-- Seção 3: Certificado Digital A1 -->
+                <MudCard Elevation="1" Class="pa-4">
+                    <MudText Typo="Typo.subtitle1" Class="font-weight-bold mb-2">3. Certificado Digital A1 (.PFX / .P12)</MudText>
+                    @if (_certificadoAtual != null)
+                    {
+                        <MudAlert Severity="@(_certificadoAtual.EstaExpirado ? Severity.Error : Severity.Success)" Dense="true" Class="mb-3">
+                            <b>@_certificadoAtual.RazaoSocialTitular</b> (CNPJ/CPF: @_certificadoAtual.CnpjOuCpfTitular) —
+                            @(_certificadoAtual.EstaExpirado ? $"Expirado em {_certificadoAtual.ValidadeFim:dd/MM/yyyy}" : $"Válido até {_certificadoAtual.ValidadeFim:dd/MM/yyyy} ({_certificadoAtual.DiasParaExpirar} dias)")
+                        </MudAlert>
+                    }
+                    else
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+                            Nenhum certificado A1 instalado. Envie o arquivo .pfx abaixo para habilitar emissão real na SEFAZ.
+                        </MudAlert>
+                    }
+                    <MudGrid Spacing="2" Class="align-center">
+                        <MudItem xs="12" sm="5">
+                            <MudFileUpload T="IBrowserFile" FilesChanged="OnFileSelected" Accept=".pfx,.p12">
+                                <ActivatorContent>
+                                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.CloudUpload">
+                                        @(_arquivoPfx != null ? _arquivoPfx.Name : "Selecionar .PFX / .P12")
+                                    </MudButton>
+                                </ActivatorContent>
+                            </MudFileUpload>
+                        </MudItem>
+                        <MudItem xs="12" sm="4">
+                            <MudTextField @bind-Value="_senhaCertificado" Label="Senha do Certificado" InputType="InputType.Password" Variant="Variant.Outlined" Dense="true" />
+                        </MudItem>
+                        <MudItem xs="12" sm="3">
+                            <MudButton Variant="Variant.Filled" Color="Color.Success" FullWidth="true" StartIcon="@Icons.Material.Filled.Security"
+                                       OnClick="UploadCertificado" Disabled="_enviandoCertificado || _arquivoPfx == null || string.IsNullOrWhiteSpace(_senhaCertificado)">
+                                @(_enviandoCertificado ? "Enviando..." : "Instalar A1")
+                            </MudButton>
+                        </MudItem>
+                    </MudGrid>
+                </MudCard>
+            </div>
+        </MudTabPanel>
+
         <!-- Aba 1: Regras Tributárias -->
         <MudTabPanel Text="Regras de Tributação" Icon="@Icons.Material.Filled.Gavel" BadgeData="@_regras.Count" BadgeColor="Color.Primary">
             <div class="pa-4">
@@ -146,6 +355,14 @@
                     <MudItem xs="12">
                         <MudTextField @bind-Value="_regimeCommand.MensagemPadraoNotas" Label="Mensagem Padrão no Rodapé das Notas"
                                       Placeholder="Texto legal fixo em Dados Adicionais..." Lines="2" Variant="Variant.Outlined" Dense="true" />
+                    </MudItem>
+
+                    <MudItem xs="12">
+                        <MudTextField @bind-Value="_regimeCommand.PastaArquivamentoXml"
+                                      Label="Pasta para Arquivamento de XMLs (Subpastas AAAA-MM)"
+                                      Placeholder="/app/xmls"
+                                      HelperText="Padrão Docker: /app/xmls (mapeado para ~/Documents/XmlsNfce no Mac). Cria subpastas mensais automaticamente (ex: 2026-11)."
+                                      Variant="Variant.Outlined" Dense="true" />
                     </MudItem>
                 </MudGrid>
 
@@ -349,15 +566,19 @@
     private string? _buscaCfop;
     private List<CfopDto> _cfops = new();
 
+    private EmpresaDto? _empresaEmitente;
+    private ConsultaStatusSefazResultDto? _statusApiNfe;
+    private bool _salvandoUnificado = false;
+    private bool _sincronizandoApiNfe = false;
+
     protected override async Task OnInitializedAsync()
     {
-        await Task.WhenAll(
-            CarregarRegras(),
-            CarregarRegime(),
-            CarregarCertificado(),
-            CarregarNcms(),
-            CarregarCfops()
-        );
+        await CarregarEmpresaEStatusApiNfe();
+        await CarregarRegras();
+        await CarregarRegime();
+        await CarregarCertificado();
+        await CarregarNcms();
+        await CarregarCfops();
     }
 
     private async Task CarregarRegras()
@@ -395,7 +616,10 @@
                 AliquotaCreditoSimples = dto.AliquotaCreditoSimples,
                 IncentivadorCultural = dto.IncentivadorCultural,
                 PermiteCreditoIcms = dto.PermiteCreditoIcms,
-                MensagemPadraoNotas = dto.MensagemPadraoNotas
+                MensagemPadraoNotas = dto.MensagemPadraoNotas,
+                AutoContingency = dto.AutoContingency,
+                ReformaAtiva = dto.ReformaAtiva,
+                PastaArquivamentoXml = dto.PastaArquivamentoXml ?? "/app/xmls"
             };
         }
         catch (Exception ex)
@@ -572,6 +796,157 @@
         if (e.Key == "Enter")
         {
             await CarregarCfops();
+        }
+    }
+
+    private async Task CarregarEmpresaEStatusApiNfe()
+    {
+        try
+        {
+            if (CurrentEmpresaService.EmpresaId.HasValue)
+            {
+                _empresaEmitente = await Mediator.Send(new GetEmpresaByIdQuery(CurrentEmpresaService.EmpresaId.Value));
+                await PreencherIbgeSeVazioAsync();
+            }
+            _statusApiNfe = await Mediator.Send(new ConsultarStatusSefazQuery());
+        }
+        catch { }
+    }
+
+    private bool _buscandoIbge;
+
+    private async Task PreencherIbgeSeVazioAsync()
+    {
+        if (_empresaEmitente == null || _buscandoIbge) return;
+        if (_empresaEmitente.CodigoIbgeMunicipio.HasValue && _empresaEmitente.CodigoIbgeMunicipio.Value > 0) return;
+
+        _buscandoIbge = true;
+        try
+        {
+            var ibge = await CepService.BuscarCodigoIbgeAsync(_empresaEmitente.Cep, _empresaEmitente.Cidade, _empresaEmitente.Uf);
+            if (ibge.HasValue)
+            {
+                _empresaEmitente.CodigoIbgeMunicipio = ibge.Value;
+                Snackbar.Add($"Código IBGE ({ibge.Value}) preenchido automaticamente!", Severity.Info);
+            }
+        }
+        finally
+        {
+            _buscandoIbge = false;
+        }
+    }
+
+    private async Task BuscarIbgeManualAsync()
+    {
+        if (_empresaEmitente == null || _buscandoIbge) return;
+        _buscandoIbge = true;
+        try
+        {
+            var ibge = await CepService.BuscarCodigoIbgeAsync(_empresaEmitente.Cep, _empresaEmitente.Cidade, _empresaEmitente.Uf);
+            if (ibge.HasValue)
+            {
+                _empresaEmitente.CodigoIbgeMunicipio = ibge.Value;
+                Snackbar.Add($"Código IBGE ({ibge.Value}) encontrado!", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add("Não foi possível localizar o Código IBGE. Informe CEP ou Cidade e UF válidos.", Severity.Warning);
+            }
+        }
+        finally
+        {
+            _buscandoIbge = false;
+        }
+    }
+
+    private async Task BuscarCepAsync()
+    {
+        if (_empresaEmitente == null || string.IsNullOrWhiteSpace(_empresaEmitente.Cep) || _buscandoIbge) return;
+        _buscandoIbge = true;
+        try
+        {
+            var end = await CepService.BuscarPorCepAsync(_empresaEmitente.Cep);
+            if (end != null && !end.Erro)
+            {
+                _empresaEmitente.Logradouro = end.Logradouro;
+                _empresaEmitente.Bairro = end.Bairro;
+                _empresaEmitente.Cidade = end.Localidade;
+                _empresaEmitente.Uf = end.Uf;
+                if (int.TryParse(end.Ibge, out var ibge) && ibge > 0)
+                    _empresaEmitente.CodigoIbgeMunicipio = ibge;
+                Snackbar.Add("Endereço e código IBGE preenchidos via CEP!", Severity.Success);
+            }
+        }
+        finally
+        {
+            _buscandoIbge = false;
+        }
+    }
+
+    private async Task SincronizarETestarApiNfe()
+    {
+        _sincronizandoApiNfe = true;
+        try
+        {
+            _statusApiNfe = await Mediator.Send(new SincronizarApiNfeCommand());
+            Snackbar.Add(_statusApiNfe.Motivo, _statusApiNfe.Online && _statusApiNfe.CodigoStatus == 107 ? Severity.Success : Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao sincronizar com api_nfe: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _sincronizandoApiNfe = false;
+        }
+    }
+
+    private async Task SalvarConfiguracaoUnificada()
+    {
+        _salvandoUnificado = true;
+        try
+        {
+            if (_empresaEmitente != null)
+            {
+                var cnpjLimpo = new string((_empresaEmitente.Cnpj ?? string.Empty).Where(char.IsDigit).ToArray());
+                var empRes = await Mediator.Send(new AtualizarEmpresaCommand(
+                    _empresaEmitente.Id,
+                    _empresaEmitente.RazaoSocial,
+                    cnpjLimpo,
+                    _empresaEmitente.NomeFantasia,
+                    _empresaEmitente.InscricaoEstadual,
+                    _empresaEmitente.InscricaoMunicipal,
+                    _empresaEmitente.Email,
+                    _empresaEmitente.Telefone,
+                    _empresaEmitente.Logradouro,
+                    _empresaEmitente.Numero,
+                    _empresaEmitente.Complemento,
+                    _empresaEmitente.Bairro,
+                    _empresaEmitente.Cidade,
+                    _empresaEmitente.Uf,
+                    _empresaEmitente.Cep,
+                    _empresaEmitente.RegimeTributario,
+                    _empresaEmitente.MetodoCusteio,
+                    _empresaEmitente.CodigoIbgeMunicipio
+                ));
+                if (!empRes.Sucesso)
+                {
+                    Snackbar.Add(string.Join("; ", empRes.Erros), Severity.Error);
+                    return;
+                }
+            }
+
+            await Mediator.Send(_regimeCommand);
+            _statusApiNfe = await Mediator.Send(new ConsultarStatusSefazQuery());
+            Snackbar.Add("Configurações do emitente e parâmetros fiscais salvos e sincronizados!", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao salvar configurações: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _salvandoUnificado = false;
         }
     }
 }

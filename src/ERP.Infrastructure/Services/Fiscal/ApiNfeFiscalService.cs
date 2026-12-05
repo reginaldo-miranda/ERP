@@ -681,6 +681,32 @@ public class ApiNfeFiscalService : IFiscalService
 
     private async Task<(object[] pagamentos, decimal troco)> BuildPagamentosPayloadAsync(NotaFiscal nf, CancellationToken ct)
     {
+        if (nf.VendaPdvId.HasValue)
+        {
+            var vendaPdv = await _context.VendasPdv
+                .AsNoTracking()
+                .Include(v => v.Pagamentos)
+                    .ThenInclude(p => p.FormaPagamento)
+                .FirstOrDefaultAsync(v => v.Id == nf.VendaPdvId.Value, ct);
+
+            if (vendaPdv != null && vendaPdv.Pagamentos.Count > 0)
+            {
+                var lista = vendaPdv.Pagamentos
+                    .Where(p => p.Valor > 0)
+                    .Select(p => (object)new
+                    {
+                        tipo = MapearTipoPagamentoSefaz(p.FormaPagamento?.Tipo, p.DescricaoForma),
+                        valor = p.Valor
+                    })
+                    .ToArray();
+
+                if (lista.Length > 0)
+                {
+                    return (lista, vendaPdv.Troco);
+                }
+            }
+        }
+
         if (nf.PedidoVendaId.HasValue)
         {
             var pedido = await _context.PedidosVenda
@@ -726,11 +752,20 @@ public class ApiNfeFiscalService : IFiscalService
         return "99";
     }
 
-    private static async Task ArquivarXmlEmDiscoAsync(NotaFiscal notaFiscal, string xmlConteudo, CancellationToken ct)
+    private async Task ArquivarXmlEmDiscoAsync(NotaFiscal notaFiscal, string xmlConteudo, CancellationToken ct)
     {
         try
         {
-            var pastaBase = Directory.Exists("/app/xmls") ? "/app/xmls" : null;
+            var pastaConfigurada = await _context.RegimesTributarios
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(r => r.EmpresaId == notaFiscal.EmpresaId)
+                .Select(r => r.PastaArquivamentoXml)
+                .FirstOrDefaultAsync(ct);
+
+            var pastaBase = !string.IsNullOrWhiteSpace(pastaConfigurada)
+                ? pastaConfigurada.Trim()
+                : (Directory.Exists("/app/xmls") ? "/app/xmls" : null);
             if (string.IsNullOrWhiteSpace(pastaBase)) return;
 
             var dataRef = notaFiscal.DataAutorizacao ?? notaFiscal.DataEmissao;

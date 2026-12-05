@@ -76,7 +76,7 @@ public class CreateClienteCommandHandler : IRequestHandler<CreateClienteCommand,
         if (request.Enderecos?.Any() == true)
         {
             foreach (var e in request.Enderecos)
-                cliente.Enderecos.Add(new Endereco { Logradouro = e.Logradouro, Numero = e.Numero, Complemento = e.Complemento, Bairro = e.Bairro, Cidade = e.Cidade, Uf = e.Uf, Cep = e.Cep, Principal = e.Principal, Ativo = true });
+                cliente.Enderecos.Add(new Endereco { Logradouro = e.Logradouro, Numero = e.Numero, Complemento = e.Complemento, Bairro = e.Bairro, Cidade = e.Cidade, Uf = e.Uf, Cep = e.Cep, CodigoIbge = e.CodigoIbge, Principal = e.Principal, Ativo = true });
         }
 
         _context.Clientes.Add(cliente);

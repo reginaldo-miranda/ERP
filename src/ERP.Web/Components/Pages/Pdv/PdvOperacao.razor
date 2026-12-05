@@ -24,6 +24,13 @@
 
 <PageTitle>PDV — Frente de Caixa</PageTitle>
 
+<MudOverlay Visible="@_processando" DarkBackground="true" Absolute="false" ZIndex="9999">
+    <MudPaper Class="pa-6 d-flex flex-column align-center gap-3" Elevation="6">
+        <MudProgressCircular Color="Color.Primary" Size="Size.Large" Indeterminate="true" />
+        <MudText Typo="Typo.subtitle1" Class="fw-bold">Processando venda e documento fiscal...</MudText>
+    </MudPaper>
+</MudOverlay>
+
 <div class="d-flex flex-column" style="height: 100vh; overflow: hidden;">
     <!-- Top Bar -->
     <MudPaper Elevation="2" Class="px-3 py-1 d-flex align-center justify-space-between gap-2" Style="border-radius: 0; z-index: 10; min-height: 52px;">
@@ -594,20 +601,49 @@
         var pagDialog = await DialogService.ShowAsync<PdvPagamentoDialog>("Recebimento PDV", pagParams, pagOptions);
         var pagResult = await pagDialog.Result;
 
-        if (pagResult is null || pagResult.Canceled || pagResult.Data is not List<VendaPdvPagamentoInputDto> pagamentos)
+        if (pagResult is null || pagResult.Canceled || pagResult.Data is not PdvPagamentoConfirmacaoDto confirmacao)
             return;
 
         _processando = true;
         try
         {
-            var vendaId = await Mediator.Send(new FinalizarVendaPdvCommand(MontarVendaDto(pagamentos)));
+            var vendaId = await Mediator.Send(new FinalizarVendaPdvCommand(MontarVendaDto(confirmacao.Pagamentos)));
             Snackbar.Add("Venda PDV finalizada com sucesso!", Severity.Success);
+
+            if (confirmacao.ModeloFiscal.HasValue)
+            {
+                var nomeDoc = confirmacao.ModeloFiscal.Value == ModeloDocumentoFiscal.NFCe ? "NFC-e" : "NF-e";
+                try
+                {
+                    var nfRes = await Mediator.Send(new ERP.Application.Fiscal.Commands.EmitirNotaFiscalCommand
+                    {
+                        VendaPdvId = vendaId,
+                        Modelo = confirmacao.ModeloFiscal.Value,
+                        TransmitirImediatamente = true
+                    });
+
+                    if (nfRes.Sucesso)
+                    {
+                        Snackbar.Add($"{nomeDoc} autorizada! {nfRes.Mensagem}", Severity.Success);
+                    }
+                    else
+                    {
+                        Snackbar.Add($"Venda salva, mas {nomeDoc} não autorizada: {nfRes.Mensagem}", Severity.Warning);
+                    }
+                }
+                catch (Exception nfEx)
+                {
+                    Snackbar.Add($"Venda salva, erro ao emitir {nomeDoc}: {nfEx.Message}", Severity.Warning);
+                }
+            }
+
             LimparCarrinho();
             await OnTerminalChanged(_terminalSelecionadoId);
 
             var cupomParams = new DialogParameters<PdvCupomDialog>
             {
-                { x => x.VendaId, vendaId }
+                { x => x.VendaId, vendaId },
+                { x => x.AutoImprimir, true }
             };
             await DialogService.ShowAsync<PdvCupomDialog>("Cupom PDV", cupomParams, new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
         }

@@ -184,6 +184,9 @@ public class SalvarRegimeTributarioCommand : IRequest<RegimeTributarioDto>
     public bool IncentivadorCultural { get; set; }
     public bool PermiteCreditoIcms { get; set; }
     public string? MensagemPadraoNotas { get; set; }
+    public bool AutoContingency { get; set; }
+    public bool ReformaAtiva { get; set; }
+    public string? PastaArquivamentoXml { get; set; }
 }
 
 public class SalvarRegimeTributarioCommandHandler : IRequestHandler<SalvarRegimeTributarioCommand, RegimeTributarioDto>
@@ -233,6 +236,11 @@ public class SalvarRegimeTributarioCommandHandler : IRequestHandler<SalvarRegime
         regime.IncentivadorCultural = request.IncentivadorCultural;
         regime.PermiteCreditoIcms = request.PermiteCreditoIcms;
         regime.MensagemPadraoNotas = request.MensagemPadraoNotas;
+        regime.AutoContingency = request.AutoContingency;
+        regime.ReformaAtiva = request.ReformaAtiva;
+        regime.PastaArquivamentoXml = string.IsNullOrWhiteSpace(request.PastaArquivamentoXml)
+            ? null
+            : request.PastaArquivamentoXml.Trim();
 
         await _context.SaveChangesAsync(cancellationToken);
         await _apiNfeSync.SincronizarEmpresaAsync(empresaId, cancellationToken);
@@ -252,7 +260,10 @@ public class SalvarRegimeTributarioCommandHandler : IRequestHandler<SalvarRegime
             AliquotaCreditoSimples = regime.AliquotaCreditoSimples,
             IncentivadorCultural = regime.IncentivadorCultural,
             PermiteCreditoIcms = regime.PermiteCreditoIcms,
-            MensagemPadraoNotas = regime.MensagemPadraoNotas
+            MensagemPadraoNotas = regime.MensagemPadraoNotas,
+            AutoContingency = regime.AutoContingency,
+            ReformaAtiva = regime.ReformaAtiva,
+            PastaArquivamentoXml = regime.PastaArquivamentoXml
         };
     }
 }
@@ -320,6 +331,34 @@ public class RemoverCertificadoCommandHandler : IRequestHandler<RemoverCertifica
 
         await _certificadoService.RemoverCertificadoAsync(empresaId, cancellationToken);
         return true;
+    }
+}
+
+public record SincronizarApiNfeCommand : IRequest<ConsultaStatusSefazResultDto>;
+
+public class SincronizarApiNfeCommandHandler : IRequestHandler<SincronizarApiNfeCommand, ConsultaStatusSefazResultDto>
+{
+    private readonly ICurrentEmpresaService _currentEmpresaService;
+    private readonly Common.IApiNfeSyncService _apiNfeSync;
+    private readonly Common.IFiscalService _fiscalService;
+
+    public SincronizarApiNfeCommandHandler(
+        ICurrentEmpresaService currentEmpresaService,
+        Common.IApiNfeSyncService apiNfeSync,
+        Common.IFiscalService fiscalService)
+    {
+        _currentEmpresaService = currentEmpresaService;
+        _apiNfeSync = apiNfeSync;
+        _fiscalService = fiscalService;
+    }
+
+    public async Task<ConsultaStatusSefazResultDto> Handle(SincronizarApiNfeCommand request, CancellationToken cancellationToken)
+    {
+        int empresaId = _currentEmpresaService.EmpresaId
+            ?? throw new InvalidOperationException("Empresa ativa não identificada.");
+
+        await _apiNfeSync.SincronizarEmpresaAsync(empresaId, cancellationToken);
+        return await _fiscalService.ConsultarStatusSefazAsync(empresaId, cancellationToken);
     }
 }
 

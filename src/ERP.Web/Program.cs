@@ -10,6 +10,10 @@ using MudBlazor.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var ptBrCulture = new System.Globalization.CultureInfo("pt-BR");
+System.Globalization.CultureInfo.DefaultThreadCurrentCulture = ptBrCulture;
+System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = ptBrCulture;
+
 // Adicionar Serviços das Camadas Clean Architecture
 builder.Services.AddApplicationServices();
 builder.Services.AddInfrastructureServices(builder.Configuration);
@@ -69,6 +73,13 @@ else
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+
+app.UseRequestLocalization(new RequestLocalizationOptions
+{
+    DefaultRequestCulture = new Microsoft.AspNetCore.Localization.RequestCulture(ptBrCulture),
+    SupportedCultures = [ptBrCulture],
+    SupportedUICultures = [ptBrCulture]
+});
 
 app.UseStaticFiles();
 app.UseAntiforgery();

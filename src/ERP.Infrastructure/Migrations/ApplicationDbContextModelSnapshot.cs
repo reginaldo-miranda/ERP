@@ -17,7 +17,7 @@ namespace ERP.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "8.0.31")
+                .HasAnnotation("ProductVersion", "8.0.34")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -399,7 +399,6 @@ namespace ERP.Infrastructure.Migrations
                         .HasColumnType("character varying(10)");
 
                     b.Property<string>("Codigo")
-                        .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
@@ -464,7 +463,8 @@ namespace ERP.Infrastructure.Migrations
                     b.HasIndex("UnidadeMedidaId");
 
                     b.HasIndex("Codigo", "EmpresaId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"Codigo\" IS NOT NULL AND \"Codigo\" <> ''");
 
                     b.ToTable("Produtos", (string)null);
                 });
@@ -3870,6 +3870,9 @@ namespace ERP.Infrastructure.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<int?>("VendaPdvId")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ClienteId");
@@ -3881,6 +3884,8 @@ namespace ERP.Infrastructure.Migrations
                     b.HasIndex("FornecedorId");
 
                     b.HasIndex("PedidoVendaId");
+
+                    b.HasIndex("VendaPdvId");
 
                     b.HasIndex("EmpresaId", "ChaveAcesso")
                         .IsUnique();
@@ -4363,6 +4368,118 @@ namespace ERP.Infrastructure.Migrations
                     b.HasIndex("EmpresaId", "TipoXml");
 
                     b.ToTable("XmlNotasFiscais", (string)null);
+                });
+
+            modelBuilder.Entity("ERP.Domain.Core.Entities.Marketplaces.EmpresaMarketplaceConfig", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("AlteradoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("AlteradoPor")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ApiKey")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<bool>("Ativo")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("CriadoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CriadoPor")
+                        .HasColumnType("text");
+
+                    b.Property<int>("EmpresaId")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("SincronizarPedidosAuto")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("TenantName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("UltimaSincronizacaoPedidos")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmpresaId")
+                        .IsUnique();
+
+                    b.ToTable("EmpresaMarketplaceConfigs", (string)null);
+                });
+
+            modelBuilder.Entity("ERP.Domain.Core.Entities.Marketplaces.PedidoMarketplaceImportado", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("AlteradoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("AlteradoPor")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("Ativo")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("ConnectionId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("CriadoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CriadoPor")
+                        .HasColumnType("text");
+
+                    b.Property<int>("EmpresaId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ExternalOrderId")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<DateTime>("ImportadoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("PedidoVendaId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PedidoVendaId");
+
+                    b.HasIndex("EmpresaId", "ConnectionId", "ExternalOrderId")
+                        .IsUnique();
+
+                    b.ToTable("PedidosMarketplaceImportados", (string)null);
                 });
 
             modelBuilder.Entity("ERP.Domain.Core.Entities.Moeda", b =>
@@ -7201,6 +7318,36 @@ namespace ERP.Infrastructure.Migrations
                     b.Navigation("Empresa");
 
                     b.Navigation("NotaFiscal");
+                });
+
+            modelBuilder.Entity("ERP.Domain.Core.Entities.Marketplaces.EmpresaMarketplaceConfig", b =>
+                {
+                    b.HasOne("ERP.Domain.Core.Entities.Empresa", "Empresa")
+                        .WithMany()
+                        .HasForeignKey("EmpresaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Empresa");
+                });
+
+            modelBuilder.Entity("ERP.Domain.Core.Entities.Marketplaces.PedidoMarketplaceImportado", b =>
+                {
+                    b.HasOne("ERP.Domain.Core.Entities.Empresa", "Empresa")
+                        .WithMany()
+                        .HasForeignKey("EmpresaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ERP.Domain.Core.Entities.Vendas.PedidoVenda", "PedidoVenda")
+                        .WithMany()
+                        .HasForeignKey("PedidoVendaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Empresa");
+
+                    b.Navigation("PedidoVenda");
                 });
 
             modelBuilder.Entity("ERP.Domain.Core.Entities.PapelPermissao", b =>

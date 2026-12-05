@@ -40,7 +40,7 @@ public class GetClienteByIdQueryHandler : IRequestHandler<GetClienteByIdQuery, R
             {
                 Id = e.Id, Logradouro = e.Logradouro, Numero = e.Numero,
                 Complemento = e.Complemento, Bairro = e.Bairro, Cidade = e.Cidade,
-                Uf = e.Uf, Cep = e.Cep, Principal = e.Principal
+                Uf = e.Uf, Cep = e.Cep, CodigoIbge = e.CodigoIbge, Principal = e.Principal
             }).ToList()
         });
     }

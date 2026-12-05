@@ -155,6 +155,9 @@ public class RegimeTributarioDto
     public bool IncentivadorCultural { get; set; }
     public bool PermiteCreditoIcms { get; set; }
     public string? MensagemPadraoNotas { get; set; }
+    public bool AutoContingency { get; set; }
+    public bool ReformaAtiva { get; set; }
+    public string? PastaArquivamentoXml { get; set; }
 }
 
 public class RegraTributariaDto

@@ -40,6 +40,7 @@ public class EnderecoDto
     public string Cidade { get; set; } = string.Empty;
     public string Uf { get; set; } = string.Empty;
     public string Cep { get; set; } = string.Empty;
+    public int? CodigoIbge { get; set; }
     public bool Principal { get; set; }
 }
 
@@ -52,5 +53,6 @@ public class CreateEnderecoRequest
     public string Cidade { get; set; } = string.Empty;
     public string Uf { get; set; } = string.Empty;
     public string Cep { get; set; } = string.Empty;
+    public int? CodigoIbge { get; set; }
     public bool Principal { get; set; }
 }

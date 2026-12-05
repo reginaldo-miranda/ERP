@@ -21,10 +21,43 @@ public class CnpjLookupService : ICnpjService
         var cnpjLimpo = new string((cnpj ?? string.Empty).Where(char.IsDigit).ToArray());
         if (cnpjLimpo.Length != 14) return null;
 
-        var brasilApi = await TryBrasilApiAsync(cnpjLimpo, cancellationToken);
-        if (brasilApi != null) return brasilApi;
+        var resultado = await TryBrasilApiAsync(cnpjLimpo, cancellationToken)
+                        ?? await TryReceitaWsAsync(cnpjLimpo, cancellationToken);
 
-        return await TryReceitaWsAsync(cnpjLimpo, cancellationToken);
+        if (resultado != null && string.IsNullOrWhiteSpace(resultado.InscricaoEstadual))
+        {
+            resultado.InscricaoEstadual = await TryBuscarInscricaoEstadualCnpjWsAsync(cnpjLimpo, resultado.Uf, cancellationToken);
+        }
+
+        return resultado;
+    }
+
+    private async Task<string?> TryBuscarInscricaoEstadualCnpjWsAsync(string cnpj, string? uf, CancellationToken ct)
+    {
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(5));
+            var resp = await _httpClient.GetFromJsonAsync<CnpjWsResponse>(
+                $"https://publica.cnpj.ws/cnpj/{cnpj}", cts.Token);
+
+            var ies = resp?.Estabelecimento?.InscricoesEstaduais;
+            if (ies == null || ies.Count == 0) return null;
+
+            var ativaMesmaUf = !string.IsNullOrWhiteSpace(uf)
+                ? ies.FirstOrDefault(i => i.Ativo && string.Equals(i.Estado?.Sigla, uf.Trim(), StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(i.InscricaoEstadual))
+                : null;
+
+            var selecionada = ativaMesmaUf
+                ?? ies.FirstOrDefault(i => i.Ativo && !string.IsNullOrWhiteSpace(i.InscricaoEstadual))
+                ?? ies.FirstOrDefault(i => !string.IsNullOrWhiteSpace(i.InscricaoEstadual));
+
+            return selecionada?.InscricaoEstadual?.Trim();
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private async Task<CnpjConsultaDto?> TryBrasilApiAsync(string cnpj, CancellationToken ct)
@@ -128,5 +161,27 @@ public class CnpjLookupService : ICnpjService
         [JsonPropertyName("bairro")] public string? Bairro { get; set; }
         [JsonPropertyName("municipio")] public string? Municipio { get; set; }
         [JsonPropertyName("uf")] public string? Uf { get; set; }
+    }
+
+    private sealed class CnpjWsResponse
+    {
+        [JsonPropertyName("estabelecimento")] public CnpjWsEstabelecimento? Estabelecimento { get; set; }
+    }
+
+    private sealed class CnpjWsEstabelecimento
+    {
+        [JsonPropertyName("inscricoes_estaduais")] public List<CnpjWsInscricaoEstadual>? InscricoesEstaduais { get; set; }
+    }
+
+    private sealed class CnpjWsInscricaoEstadual
+    {
+        [JsonPropertyName("inscricao_estadual")] public string? InscricaoEstadual { get; set; }
+        [JsonPropertyName("ativo")] public bool Ativo { get; set; }
+        [JsonPropertyName("estado")] public CnpjWsEstado? Estado { get; set; }
+    }
+
+    private sealed class CnpjWsEstado
+    {
+        [JsonPropertyName("sigla")] public string? Sigla { get; set; }
     }
 }

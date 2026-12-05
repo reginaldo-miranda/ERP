@@ -20,6 +20,7 @@ public class EmpresaDto
     public string? Cidade { get; set; }
     public string? Uf { get; set; }
     public string? Cep { get; set; }
+    public int? CodigoIbgeMunicipio { get; set; }
     public string? RegimeTributario { get; set; }
     public string? MetodoCusteio { get; set; }
     public string? LogoUrl { get; set; }

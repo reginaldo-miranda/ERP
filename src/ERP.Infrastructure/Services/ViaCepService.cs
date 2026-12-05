@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ERP.Application.Common.Interfaces;
@@ -57,40 +59,56 @@ public class ViaCepService : ICepService
     {
         if (!string.IsNullOrWhiteSpace(cep))
         {
-            var viaCep = await BuscarPorCepAsync(cep, cancellationToken);
-            if (viaCep != null && int.TryParse(viaCep.Ibge, out int ibgeFromCep) && ibgeFromCep > 0)
-            {
-                return ibgeFromCep;
-            }
+            var end = await BuscarPorCepAsync(cep, cancellationToken);
+            if (end != null && int.TryParse(end.Ibge, out var ibgeCep) && ibgeCep > 0)
+                return ibgeCep;
         }
 
-        if (!string.IsNullOrWhiteSpace(cidade) && !string.IsNullOrWhiteSpace(uf))
+        if (string.IsNullOrWhiteSpace(cidade) || string.IsNullOrWhiteSpace(uf))
+            return null;
+
+        var ufLimpa = uf.Trim().ToUpperInvariant();
+        if (ufLimpa.Length != 2) return null;
+
+        try
         {
-            try
-            {
-                var ufLimpo = Uri.EscapeDataString(uf.Trim().ToUpperInvariant());
-                var cidadeLimpa = Uri.EscapeDataString(cidade.Trim());
-                var url = $"https://viacep.com.br/ws/{ufLimpo}/{cidadeLimpa}/Centro/json/";
-                var response = await _httpClient.GetAsync(url, cancellationToken);
-                if (response.IsSuccessStatusCode)
-                {
-                    var content = await response.Content.ReadAsStringAsync(cancellationToken);
-                    var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-                    var lista = JsonSerializer.Deserialize<List<ViaCepResponse>>(content, options);
-                    var primeiro = lista?.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x.Ibge));
-                    if (primeiro != null && int.TryParse(primeiro.Ibge, out int ibgeFromCidade) && ibgeFromCidade > 0)
-                    {
-                        return ibgeFromCidade;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Erro ao consultar código IBGE por cidade/UF ({Cidade}/{Uf}) no ViaCEP.", cidade, uf);
-            }
-        }
+            var url = $"https://servicodados.ibge.gov.br/api/v1/localidades/estados/{ufLimpa}/municipios";
+            var response = await _httpClient.GetAsync(url, cancellationToken);
+            if (!response.IsSuccessStatusCode) return null;
 
-        return null;
+            var content = await response.Content.ReadAsStringAsync(cancellationToken);
+            var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            var municipios = JsonSerializer.Deserialize<List<IbgeMunicipioResponse>>(content, options);
+            if (municipios == null || municipios.Count == 0) return null;
+
+            var cidadeNorm = NormalizarTexto(cidade);
+            var match = municipios.FirstOrDefault(m => NormalizarTexto(m.Nome) == cidadeNorm);
+            return match != null && match.Id > 0 ? match.Id : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Erro ao consultar código IBGE para {Cidade}/{Uf}.", cidade, ufLimpa);
+            return null;
+        }
+    }
+
+    private static string NormalizarTexto(string? texto)
+    {
+        if (string.IsNullOrWhiteSpace(texto)) return string.Empty;
+        var formD = texto.Trim().Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder(formD.Length);
+        foreach (var c in formD)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
+                sb.Append(char.ToUpperInvariant(c));
+        }
+        return sb.ToString().Normalize(NormalizationForm.FormC);
+    }
+
+    private class IbgeMunicipioResponse
+    {
+        public int Id { get; set; }
+        public string Nome { get; set; } = string.Empty;
     }
 
     private class ViaCepResponse

@@ -25,6 +25,9 @@
         <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" OnClick="CarregarDados">
             Atualizar
         </MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Warning" StartIcon="@Icons.Material.Filled.Block" OnClick="AbrirInutilizacaoDialog">
+            Inutilizar Numeração
+        </MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="AbrirEmissaoDialog">
             Emitir Nota Fiscal
         </MudButton>
@@ -121,6 +124,8 @@
                     <MudSelectItem T="StatusNotaFiscal?" Value="@((StatusNotaFiscal?)StatusNotaFiscal.Autorizada)">Autorizada</MudSelectItem>
                     <MudSelectItem T="StatusNotaFiscal?" Value="@((StatusNotaFiscal?)StatusNotaFiscal.Cancelada)">Cancelada</MudSelectItem>
                     <MudSelectItem T="StatusNotaFiscal?" Value="@((StatusNotaFiscal?)StatusNotaFiscal.Rejeitada)">Rejeitada</MudSelectItem>
+                    <MudSelectItem T="StatusNotaFiscal?" Value="@((StatusNotaFiscal?)StatusNotaFiscal.Assinada)">Contingência</MudSelectItem>
+                    <MudSelectItem T="StatusNotaFiscal?" Value="@((StatusNotaFiscal?)StatusNotaFiscal.Inutilizada)">Inutilizada</MudSelectItem>
                     <MudSelectItem T="StatusNotaFiscal?" Value="@((StatusNotaFiscal?)StatusNotaFiscal.Rascunho)">Rascunho</MudSelectItem>
                 </MudSelect>
             </MudItem>
@@ -204,6 +209,12 @@
                         case StatusNotaFiscal.Denegada:
                             <MudChip T="string" Color="Color.Dark" Size="Size.Small" Variant="Variant.Filled">Denegada</MudChip>
                             break;
+                        case StatusNotaFiscal.Assinada:
+                            <MudChip T="string" Color="Color.Info" Size="Size.Small" Variant="Variant.Filled">Contingência</MudChip>
+                            break;
+                        case StatusNotaFiscal.Inutilizada:
+                            <MudChip T="string" Color="Color.Default" Size="Size.Small" Variant="Variant.Filled">Inutilizada</MudChip>
+                            break;
                         default:
                             <MudChip T="string" Color="Color.Default" Size="Size.Small" Variant="Variant.Outlined">@context.Status</MudChip>
                             break;
@@ -224,6 +235,15 @@
                         <MudMenuItem Icon="@Icons.Material.Filled.Visibility" OnClick="@(() => AbrirDetalhes(context.Id))">
                             Ver Detalhes
                         </MudMenuItem>
+                        @if (context.Status == StatusNotaFiscal.Assinada)
+                        {
+                            <MudMenuItem Icon="@Icons.Material.Filled.Sync" OnClick="@(() => RetentarContingencia(context))">
+                                Retentar Contingência
+                            </MudMenuItem>
+                            <MudMenuItem Icon="@Icons.Material.Filled.Print" Href="@($"/api/notas-fiscais/{context.Id}/danfe")" Target="_blank">
+                                Imprimir DANFE
+                            </MudMenuItem>
+                        }
                         @if (context.Status == StatusNotaFiscal.Autorizada)
                         {
                             <MudMenuItem Icon="@Icons.Material.Filled.Print" Href="@($"/api/notas-fiscais/{context.Id}/danfe")" Target="_blank">
@@ -367,5 +387,29 @@
     {
         await JS.InvokeVoidAsync("navigator.clipboard.writeText", chave);
         Snackbar.Add("Chave de acesso copiada!", Severity.Info);
+    }
+
+    private async Task AbrirInutilizacaoDialog()
+    {
+        var dialog = await DialogService.ShowAsync<InutilizarNumeracaoDialog>("Inutilizar Numeração", new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        var result = await dialog.Result;
+        if (!result.Canceled)
+        {
+            await CarregarDados();
+        }
+    }
+
+    private async Task RetentarContingencia(NotaFiscalDto nota)
+    {
+        try
+        {
+            var res = await Mediator.Send(new ERP.Application.Fiscal.Commands.RetentarContingenciaCommand(nota.Id));
+            Snackbar.Add(res.Mensagem, res.Autorizada ? Severity.Success : Severity.Warning);
+            await CarregarDados();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao retentar contingência: {ex.Message}", Severity.Error);
+        }
     }
 }

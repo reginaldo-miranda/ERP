@@ -21,6 +21,7 @@
 @inject IWebHostEnvironment Env
 @inject ICurrentEmpresaService EmpresaService
 @inject IWebImageSearchService WebImageSearchService
+@inject IProdutoLookupService ProdutoLookupService
 @inject ICnpjService CnpjService
 @inject IDialogService DialogService
 
@@ -50,8 +51,12 @@ else
             <MudItem xs="12" md="5">
                 <MudTextField @bind-Value="_nome" Label="Nome do Produto" Required="true" MaxLength="200" />
             </MudItem>
-            <MudItem xs="12" md="3">
+            <MudItem xs="12" md="3" Class="d-flex align-center">
                 <MudTextField @bind-Value="_codigoBarras" Label="Código de Barras / EAN" MaxLength="50" />
+                <MudTooltip Text="Buscar dados do produto pelo EAN na internet">
+                    <MudIconButton Icon="@Icons.Material.Filled.QrCodeScanner" Color="Color.Primary"
+                                   OnClick="BuscarPorEan" Disabled="_buscandoEan" Class="ml-1" />
+                </MudTooltip>
             </MudItem>
             <MudItem xs="12">
                 <MudTextField @bind-Value="_descricao" Label="Descrição detalhada" Lines="2" MaxLength="500" />
@@ -173,7 +178,30 @@ else
             </MudItem>
 
             <MudItem xs="12" md="4">
-                <MudTextField @bind-Value="_ncm" Label="NCM" MaxLength="10" />
+                <div class="d-flex align-center">
+                    <MudTextField @bind-Value="_ncm" Label="NCM" MaxLength="10" />
+                    <MudTooltip Text="Pesquisar NCM na internet pelo nome do produto">
+                        <MudIconButton Icon="@Icons.Material.Filled.Search" Color="Color.Primary"
+                                       OnClick="BuscarNcmPorNome" Disabled="_buscandoNcm" Class="ml-1" />
+                    </MudTooltip>
+                </div>
+                @if (_ncmsSugeridos.Count > 0)
+                {
+                    <MudPaper Outlined="true" Class="pa-2 mt-2" Style="max-height: 220px; overflow-y: auto;">
+                        <div class="d-flex justify-space-between align-center mb-1">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Selecione o NCM:</MudText>
+                            <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="@(() => _ncmsSugeridos.Clear())" />
+                        </div>
+                        @foreach (var item in _ncmsSugeridos)
+                        {
+                            <MudButton Variant="Variant.Text" Size="Size.Small" FullWidth="true"
+                                       Style="justify-content: flex-start; text-align: left; text-transform: none;"
+                                       OnClick="@(() => SelecionarNcm(item))">
+                                <b>@item.Codigo</b>&nbsp;— @item.Descricao <MudText Typo="Typo.caption" Color="Color.Secondary" Class="ml-1">(@item.Fonte)</MudText>
+                            </MudButton>
+                        }
+                    </MudPaper>
+                }
             </MudItem>
             <MudItem xs="12" md="4">
                 <MudTextField @bind-Value="_cest" Label="CEST" MaxLength="10" />
@@ -325,7 +353,10 @@ else
     private string? _imagemUrl;
     private bool _buscandoFotos = false;
     private bool _baixandoFoto = false;
+    private bool _buscandoEan = false;
+    private bool _buscandoNcm = false;
     private List<WebImageResult> _fotosWeb = new();
+    private List<NcmBuscaDto> _ncmsSugeridos = new();
     private bool _ativo = true;
 
     private List<CategoriaDto> _categorias = new();
@@ -680,6 +711,92 @@ else
         {
             Snackbar.Add(string.Join(", ", result.Erros), Severity.Error);
         }
+    }
+
+    private async Task BuscarPorEan()
+    {
+        if (string.IsNullOrWhiteSpace(_codigoBarras))
+        {
+            Snackbar.Add("Digite o código de barras / EAN primeiro.", Severity.Warning);
+            return;
+        }
+
+        _buscandoEan = true;
+        try
+        {
+            var prod = await ProdutoLookupService.BuscarProdutoPorEanAsync(_codigoBarras);
+            if (prod == null)
+            {
+                Snackbar.Add("Produto não encontrado nas bases online para este EAN.", Severity.Info);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(_nome)) _nome = prod.Nome;
+            if (string.IsNullOrWhiteSpace(_descricao) && !string.IsNullOrWhiteSpace(prod.Descricao))
+                _descricao = prod.Descricao;
+            if (string.IsNullOrWhiteSpace(_ncm) && !string.IsNullOrWhiteSpace(prod.Ncm))
+                _ncm = prod.Ncm;
+            if (string.IsNullOrWhiteSpace(_cest) && !string.IsNullOrWhiteSpace(prod.Cest))
+                _cest = prod.Cest;
+
+            if (string.IsNullOrWhiteSpace(_imagemUrl) && !string.IsNullOrWhiteSpace(prod.ImagemUrl))
+            {
+                var downloaded = await WebImageSearchService.BaixarImagemAsync(prod.ImagemUrl);
+                if (downloaded != null)
+                {
+                    int empresaId = EmpresaService.EmpresaId ?? 1;
+                    var pasta = Path.Combine(Env.WebRootPath, "uploads", "produtos", empresaId.ToString());
+                    Directory.CreateDirectory(pasta);
+                    var nomeArquivo = $"{Guid.NewGuid():N}{downloaded.Value.Extensao}";
+                    await File.WriteAllBytesAsync(Path.Combine(pasta, nomeArquivo), downloaded.Value.Bytes);
+                    _imagemUrl = $"/uploads/produtos/{empresaId}/{nomeArquivo}";
+                }
+            }
+
+            Snackbar.Add($"Dados preenchidos via {prod.Fonte}!", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao consultar EAN: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _buscandoEan = false;
+        }
+    }
+
+    private async Task BuscarNcmPorNome()
+    {
+        var termo = !string.IsNullOrWhiteSpace(_nome) ? _nome : _ncm;
+        if (string.IsNullOrWhiteSpace(termo))
+        {
+            Snackbar.Add("Informe o nome do produto ou parte do NCM para pesquisar.", Severity.Warning);
+            return;
+        }
+
+        _buscandoNcm = true;
+        try
+        {
+            _ncmsSugeridos = await ProdutoLookupService.BuscarNcmPorNomeAsync(termo);
+            if (_ncmsSugeridos.Count == 0)
+            {
+                Snackbar.Add("Nenhum NCM encontrado. Tente usar uma palavra-chave mais curta.", Severity.Info);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao buscar NCM: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _buscandoNcm = false;
+        }
+    }
+
+    private void SelecionarNcm(NcmBuscaDto item)
+    {
+        _ncm = item.Codigo;
+        _ncmsSugeridos.Clear();
     }
 
     private async Task Salvar()

@@ -1,10 +1,12 @@
 @using ERP.Application.Common.Interfaces
 @using ERP.Application.Pdv.DTOs
 @using ERP.Domain.Core.Entities.Financeiro
+@using ERP.Domain.Core.Enums
 @using Microsoft.EntityFrameworkCore
 @inject IApplicationDbContext Context
 @inject ICurrentEmpresaService CurrentEmpresaService
 @inject ISnackbar Snackbar
+@inject IDialogService DialogService
 
 <MudDialog MaxWidth="MaxWidth.Small" FullWidth="true">
     <TitleContent>
@@ -69,11 +71,37 @@
                 }
             </MudList>
         }
+
+        <div class="d-flex align-center justify-space-between mt-3 pt-2 flex-wrap gap-2" style="border-top: 1px solid var(--mud-palette-divider);">
+            <div class="d-flex align-center gap-2">
+                <MudButton Variant="@(_modeloFiscal.HasValue ? Variant.Filled : Variant.Outlined)"
+                           Color="@(_modeloFiscal.HasValue ? Color.Primary : Color.Default)"
+                           Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.ReceiptLong"
+                           OnClick="AbrirSelecaoDocumentoFiscal">
+                    Documento Fiscal
+                </MudButton>
+                @if (_modeloFiscal == ModeloDocumentoFiscal.NFCe)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Filled">NFC-e selecionada</MudChip>
+                }
+                else if (_modeloFiscal == ModeloDocumentoFiscal.NFe)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Variant="Variant.Filled">NF-e selecionada</MudChip>
+                }
+                else
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Sem nota (comprovante simples)</MudText>
+                }
+            </div>
+        </div>
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="@(() => MudDialog.Cancel())">Cancelar</MudButton>
         <MudButton Color="Color.Success" Variant="Variant.Filled" StartIcon="@Icons.Material.Filled.Check" OnClick="Confirmar" Disabled="@(TotalPago < TotalVenda)">
-            Finalizar Venda (Enter)
+            @(_modeloFiscal == ModeloDocumentoFiscal.NFCe ? "Finalizar e Emitir NFC-e" :
+              _modeloFiscal == ModeloDocumentoFiscal.NFe ? "Finalizar e Emitir NF-e" :
+              "Finalizar Venda (Enter)")
         </MudButton>
     </DialogActions>
 </MudDialog>
@@ -87,6 +115,7 @@
 
     private string _formaSelecionada = "Dinheiro";
     private decimal _valorParcela;
+    private ModeloDocumentoFiscal? _modeloFiscal;
     private List<FormaPagamento> _formasCadastradas = new();
     private List<VendaPdvPagamentoInputDto> _pagamentos = new();
 
@@ -122,6 +151,20 @@
         _valorParcela = Restante;
     }
 
+    private async Task AbrirSelecaoDocumentoFiscal()
+    {
+        var parameters = new DialogParameters<PdvDocumentoFiscalDialog>
+        {
+            { x => x.ModeloAtual, _modeloFiscal }
+        };
+        var dialog = await DialogService.ShowAsync<PdvDocumentoFiscalDialog>("Documento Fiscal", parameters, new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
+        var result = await dialog.Result;
+        if (result is not null && !result.Canceled)
+        {
+            _modeloFiscal = result.Data as ModeloDocumentoFiscal?;
+        }
+    }
+
     private void Confirmar()
     {
         if (TotalPago < TotalVenda)
@@ -129,6 +172,10 @@
             Snackbar.Add("O valor pago ainda é menor que o total da venda.", Severity.Warning);
             return;
         }
-        MudDialog.Close(DialogResult.Ok(_pagamentos));
+        MudDialog.Close(DialogResult.Ok(new PdvPagamentoConfirmacaoDto
+        {
+            Pagamentos = _pagamentos,
+            ModeloFiscal = _modeloFiscal
+        }));
     }
 }

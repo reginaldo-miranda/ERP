@@ -1,8 +1,10 @@
+using System.Xml.Linq;
 using ERP.Application.Common.Interfaces;
 using ERP.Application.Pdv.DTOs;
 using ERP.Domain.Core.Enums;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using QRCoder;
 
 namespace ERP.Application.Pdv.Queries;
 
@@ -162,7 +164,130 @@ public class PdvQueriesHandler :
             .Include(x => x.Pagamentos)
             .FirstOrDefaultAsync(x => x.Id == request.Id && x.EmpresaId == empresaId, cancellationToken);
 
-        return v == null ? null : MapDto(v);
+        if (v == null) return null;
+
+        var dto = MapDto(v);
+
+        var empresa = await _context.Empresas
+            .AsNoTracking()
+            .IgnoreQueryFilters()
+            .Where(e => e.Id == empresaId)
+            .Select(e => new
+            {
+                e.RazaoSocial,
+                e.NomeFantasia,
+                e.Cnpj,
+                e.InscricaoEstadual,
+                e.Logradouro,
+                e.Numero,
+                e.Bairro,
+                e.Cidade,
+                e.Uf,
+                e.Cep
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (empresa != null)
+        {
+            dto.EmpresaNome = string.IsNullOrWhiteSpace(empresa.NomeFantasia) ? empresa.RazaoSocial : empresa.NomeFantasia;
+            dto.EmpresaCnpj = empresa.Cnpj;
+            dto.EmpresaInscricaoEstadual = empresa.InscricaoEstadual;
+            var partesEnd = new[]
+            {
+                string.IsNullOrWhiteSpace(empresa.Logradouro) ? null : $"{empresa.Logradouro}, {empresa.Numero}",
+                empresa.Bairro,
+                string.IsNullOrWhiteSpace(empresa.Cidade) ? null : $"{empresa.Cidade}/{empresa.Uf}",
+                string.IsNullOrWhiteSpace(empresa.Cep) ? null : $"CEP {empresa.Cep}"
+            }.Where(p => !string.IsNullOrWhiteSpace(p));
+            dto.EmpresaEndereco = string.Join(" - ", partesEnd);
+        }
+
+        var nf = await _context.NotasFiscais
+            .AsNoTracking()
+            .Where(n => n.EmpresaId == empresaId && n.VendaPdvId == v.Id)
+            .OrderByDescending(n => n.Id)
+            .Select(n => new
+            {
+                n.Id,
+                n.Modelo,
+                n.Status,
+                n.Numero,
+                n.Serie,
+                n.ChaveAcesso,
+                n.ProtocoloAutorizacao,
+                n.DataAutorizacao,
+                n.Ambiente,
+                n.ValorAproximadoTributos,
+                n.MotivoStatusSefaz
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (nf != null)
+        {
+            dto.NotaFiscalId = nf.Id;
+            dto.NotaFiscalModelo = nf.Modelo;
+            dto.NotaFiscalStatus = nf.Status;
+            dto.NotaFiscalNumero = nf.Numero;
+            dto.NotaFiscalSerie = nf.Serie;
+            dto.NotaFiscalChaveAcesso = nf.ChaveAcesso;
+            dto.NotaFiscalProtocolo = nf.ProtocoloAutorizacao;
+            dto.NotaFiscalDataAutorizacao = nf.DataAutorizacao;
+            dto.NotaFiscalAmbiente = nf.Ambiente;
+            dto.NotaFiscalValorAproximadoTributos = nf.ValorAproximadoTributos;
+            dto.NotaFiscalMotivo = nf.MotivoStatusSefaz;
+
+            var xmlConteudo = await _context.XmlNotasFiscais
+                .AsNoTracking()
+                .IgnoreQueryFilters()
+                .Where(x => x.NotaFiscalId == nf.Id)
+                .OrderByDescending(x => x.Id)
+                .Select(x => x.XmlConteudo)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (!string.IsNullOrWhiteSpace(xmlConteudo))
+            {
+                var (qrUrl, urlChave) = ExtrairDadosQrCodeXml(xmlConteudo);
+                dto.NotaFiscalQrCodeUrl = qrUrl;
+                dto.NotaFiscalUrlChave = urlChave;
+                if (!string.IsNullOrWhiteSpace(qrUrl))
+                {
+                    dto.NotaFiscalQrCodeBase64 = GerarQrCodePngBase64(qrUrl);
+                }
+            }
+        }
+
+        return dto;
+    }
+
+    private static (string? QrCodeUrl, string? UrlChave) ExtrairDadosQrCodeXml(string xml)
+    {
+        try
+        {
+            var doc = XDocument.Parse(xml);
+            var qr = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "qrCode")?.Value?.Trim();
+            var urlChave = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "urlChave")?.Value?.Trim();
+            return (qr, urlChave);
+        }
+        catch
+        {
+            return (null, null);
+        }
+    }
+
+    private static string? GerarQrCodePngBase64(string conteudo)
+    {
+        try
+        {
+            using var qrGenerator = new QRCodeGenerator();
+            using var qrData = qrGenerator.CreateQrCode(conteudo, QRCodeGenerator.ECCLevel.M);
+            using var qrCode = new PngByteQRCode(qrData);
+            var bytes = qrCode.GetGraphic(6);
+            return $"data:image/png;base64,{Convert.ToBase64String(bytes)}";
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public async Task<List<VendaPdvDto>> Handle(ListarVendasSessaoQuery request, CancellationToken cancellationToken)

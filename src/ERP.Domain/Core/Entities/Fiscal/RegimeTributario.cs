@@ -43,4 +43,13 @@ public class RegimeTributario : BaseEmpresaEntity, IAggregateRoot
 
     /// <summary>Mensagem padrão de rodapé incluída em Informações Complementares das notas.</summary>
     public string? MensagemPadraoNotas { get; set; }
+
+    /// <summary>Habilita emissão automática em contingência offline (NFC-e) na api_nfe.</summary>
+    public bool AutoContingency { get; set; }
+
+    /// <summary>Habilita cálculo/envio de tags da Reforma Tributária (IBS/CBS) na api_nfe.</summary>
+    public bool ReformaAtiva { get; set; }
+
+    /// <summary>Pasta base no servidor/container onde os XMLs emitidos serão arquivados em subpastas mensais (AAAA-MM).</summary>
+    public string? PastaArquivamentoXml { get; set; }
 }

@@ -84,8 +84,8 @@ public class ApiNfeSyncService : IApiNfeSyncService
                 ambiente,
                 cscId = regime?.IdCscToken,
                 cscToken = regime?.CodigoCsc,
-                autoContingency = false,
-                reformaAtiva = false
+                autoContingency = regime?.AutoContingency ?? false,
+                reformaAtiva = regime?.ReformaAtiva ?? false
             };
 
             var res = await _httpClient.PostAsJsonAsync("/v1/empresas", payload, JsonOptions, cancellationToken);
@@ -178,7 +178,7 @@ public class ApiNfeSyncService : IApiNfeSyncService
         {
             "SimplesNacional" => "1",
             "SimplesNacionalExcesso" => "2",
-            "RegimeNormal" => "3",
+            "RegimeNormal" or "LucroPresumido" or "LucroReal" => "3",
             _ => "1"
         };
     }

@@ -115,4 +115,30 @@ public class VendaPdvDto
     public string? Observacoes { get; set; }
     public List<VendaPdvItemInputDto> Itens { get; set; } = new();
     public List<VendaPdvPagamentoInputDto> Pagamentos { get; set; } = new();
+    public int? NotaFiscalId { get; set; }
+    public ModeloDocumentoFiscal? NotaFiscalModelo { get; set; }
+    public StatusNotaFiscal? NotaFiscalStatus { get; set; }
+    public int? NotaFiscalNumero { get; set; }
+    public int? NotaFiscalSerie { get; set; }
+    public string? NotaFiscalChaveAcesso { get; set; }
+    public string? NotaFiscalProtocolo { get; set; }
+    public DateTime? NotaFiscalDataAutorizacao { get; set; }
+    public AmbienteFiscal? NotaFiscalAmbiente { get; set; }
+    public decimal NotaFiscalValorAproximadoTributos { get; set; }
+    public string? NotaFiscalMotivo { get; set; }
+    public string? NotaFiscalQrCodeUrl { get; set; }
+    public string? NotaFiscalUrlChave { get; set; }
+    public string? NotaFiscalQrCodeBase64 { get; set; }
+
+    // Dados do Emitente para impressão do cupom
+    public string? EmpresaNome { get; set; }
+    public string? EmpresaCnpj { get; set; }
+    public string? EmpresaInscricaoEstadual { get; set; }
+    public string? EmpresaEndereco { get; set; }
+}
+
+public class PdvPagamentoConfirmacaoDto
+{
+    public List<VendaPdvPagamentoInputDto> Pagamentos { get; set; } = new();
+    public ModeloDocumentoFiscal? ModeloFiscal { get; set; }
 }

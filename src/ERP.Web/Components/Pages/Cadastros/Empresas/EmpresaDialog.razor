@@ -6,6 +6,7 @@
 @inject IMediator Mediator
 @inject ISnackbar Snackbar
 @inject ICepService CepService
+@inject ICnpjService CnpjService
 
 <MudDialog>
     <TitleContent>
@@ -23,9 +24,12 @@
                             <MudTextField @bind-Value="_model.RazaoSocial" Label="Razão Social *" Required="true" 
                                           RequiredError="Razão Social é obrigatória" Variant="Variant.Outlined" />
                         </MudItem>
-                        <MudItem xs="12" md="4">
+                        <MudItem xs="12" md="4" Class="d-flex align-center">
                             <MudTextField @bind-Value="_model.Cnpj" Label="CNPJ (14 dígitos) *" Required="true" 
-                                          RequiredError="CNPJ é obrigatório" Variant="Variant.Outlined" MaxLength="18" />
+                                          RequiredError="CNPJ é obrigatório" Variant="Variant.Outlined" MaxLength="18"
+                                          OnBlur="OnCnpjBlur" />
+                            <MudIconButton Icon="@Icons.Material.Filled.Search" Color="Color.Primary" OnClick="BuscarCnpj"
+                                           Disabled="@_buscandoCnpj" Class="ml-2" Title="Buscar dados do CNPJ" />
                         </MudItem>
                         <MudItem xs="12" md="6">
                             <MudTextField @bind-Value="_model.NomeFantasia" Label="Nome Fantasia" Variant="Variant.Outlined" />
@@ -48,9 +52,10 @@
                 <MudTabPanel Text="Endereço" Icon="@Icons.Material.Filled.Place">
                     <MudGrid>
                         <MudItem xs="12" md="4" Class="d-flex align-center">
-                            <MudTextField @bind-Value="_model.Cep" Label="CEP" Variant="Variant.Outlined" MaxLength="9" />
+                            <MudTextField @bind-Value="_model.Cep" Label="CEP" Variant="Variant.Outlined" MaxLength="9"
+                                          OnBlur="BuscarCep" />
                             <MudIconButton Icon="@Icons.Material.Filled.Search" Color="Color.Primary" OnClick="BuscarCep" 
-                                           Disabled="@_buscandoCep" Class="ml-2" />
+                                           Disabled="@_buscandoCep" Class="ml-2" Title="Buscar CEP e IBGE" />
                         </MudItem>
                         <MudItem xs="12" md="8">
                             <MudTextField @bind-Value="_model.Logradouro" Label="Logradouro" Variant="Variant.Outlined" />
@@ -64,11 +69,18 @@
                         <MudItem xs="12" md="4">
                             <MudTextField @bind-Value="_model.Bairro" Label="Bairro" Variant="Variant.Outlined" />
                         </MudItem>
-                        <MudItem xs="12" md="8">
-                            <MudTextField @bind-Value="_model.Cidade" Label="Cidade" Variant="Variant.Outlined" />
+                        <MudItem xs="12" md="6">
+                            <MudTextField @bind-Value="_model.Cidade" Label="Cidade" Variant="Variant.Outlined"
+                                          OnBlur="PreencherIbgeSeVazioAsync" />
                         </MudItem>
-                        <MudItem xs="12" md="4">
-                            <MudTextField @bind-Value="_model.Uf" Label="UF" Variant="Variant.Outlined" MaxLength="2" />
+                        <MudItem xs="4" md="2">
+                            <MudTextField @bind-Value="_model.Uf" Label="UF" Variant="Variant.Outlined" MaxLength="2"
+                                          OnBlur="PreencherIbgeSeVazioAsync" />
+                        </MudItem>
+                        <MudItem xs="8" md="4" Class="d-flex align-center">
+                            <MudNumericField T="int?" @bind-Value="_model.CodigoIbgeMunicipio" Label="Cód. IBGE Município" Variant="Variant.Outlined" />
+                            <MudIconButton Icon="@Icons.Material.Filled.TravelExplore" Color="Color.Primary" OnClick="BuscarIbgeManualAsync"
+                                           Disabled="@_buscandoIbge" Class="ml-1" Title="Buscar Cód. IBGE automático" />
                         </MudItem>
                     </MudGrid>
                 </MudTabPanel>
@@ -117,11 +129,14 @@
     private bool _isValid;
     private bool _salvando;
     private bool _buscandoCep;
+    private bool _buscandoCnpj;
+    private bool _buscandoIbge;
+    private string? _ultimoCnpjConsultado;
     private bool IsEdicao => Empresa != null && Empresa.Id > 0;
 
     private EmpresaDto _model = new();
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         if (Empresa != null)
         {
@@ -141,17 +156,75 @@
                 Bairro = Empresa.Bairro,
                 Cidade = Empresa.Cidade,
                 Uf = Empresa.Uf,
+                CodigoIbgeMunicipio = Empresa.CodigoIbgeMunicipio,
                 Cep = Empresa.Cep,
                 RegimeTributario = Empresa.RegimeTributario ?? "SimplesNacional",
                 MetodoCusteio = Empresa.MetodoCusteio ?? "CustoMedio",
                 Ativo = Empresa.Ativo
             };
+            _ultimoCnpjConsultado = new string((_model.Cnpj ?? string.Empty).Where(char.IsDigit).ToArray());
+            await PreencherIbgeSeVazioAsync();
         }
         else
         {
             _model.RegimeTributario = "SimplesNacional";
             _model.MetodoCusteio = "CustoMedio";
             _model.Ativo = true;
+        }
+    }
+
+    private async Task OnCnpjBlur()
+    {
+        var cnpjLimpo = new string((_model.Cnpj ?? string.Empty).Where(char.IsDigit).ToArray());
+        if (cnpjLimpo.Length != 14 || cnpjLimpo == _ultimoCnpjConsultado) return;
+        await BuscarCnpj();
+    }
+
+    private async Task BuscarCnpj()
+    {
+        if (string.IsNullOrWhiteSpace(_model.Cnpj) || _buscandoCnpj) return;
+        var cnpjLimpo = new string(_model.Cnpj.Where(char.IsDigit).ToArray());
+        if (cnpjLimpo.Length != 14)
+        {
+            Snackbar.Add("Informe um CNPJ válido com 14 dígitos.", Severity.Warning);
+            return;
+        }
+
+        _buscandoCnpj = true;
+        try
+        {
+            var dados = await CnpjService.ConsultarCnpjAsync(_model.Cnpj);
+            if (dados != null)
+            {
+                _ultimoCnpjConsultado = cnpjLimpo;
+                _model.Cnpj = dados.Cnpj;
+                _model.RazaoSocial = dados.RazaoSocial;
+                if (!string.IsNullOrWhiteSpace(dados.NomeFantasia)) _model.NomeFantasia = dados.NomeFantasia;
+                if (!string.IsNullOrWhiteSpace(dados.InscricaoEstadual)) _model.InscricaoEstadual = dados.InscricaoEstadual;
+                if (!string.IsNullOrWhiteSpace(dados.Email)) _model.Email = dados.Email;
+                if (!string.IsNullOrWhiteSpace(dados.Telefone)) _model.Telefone = dados.Telefone;
+                if (!string.IsNullOrWhiteSpace(dados.Cep)) _model.Cep = dados.Cep;
+                if (!string.IsNullOrWhiteSpace(dados.Logradouro)) _model.Logradouro = dados.Logradouro;
+                if (!string.IsNullOrWhiteSpace(dados.Numero)) _model.Numero = dados.Numero;
+                if (!string.IsNullOrWhiteSpace(dados.Complemento)) _model.Complemento = dados.Complemento;
+                if (!string.IsNullOrWhiteSpace(dados.Bairro)) _model.Bairro = dados.Bairro;
+                if (!string.IsNullOrWhiteSpace(dados.Cidade)) _model.Cidade = dados.Cidade;
+                if (!string.IsNullOrWhiteSpace(dados.Uf)) _model.Uf = dados.Uf;
+                await PreencherIbgeSeVazioAsync();
+                Snackbar.Add("Dados da empresa preenchidos via CNPJ!", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add("CNPJ não encontrado ou inválido.", Severity.Warning);
+            }
+        }
+        catch
+        {
+            Snackbar.Add("Erro ao consultar CNPJ.", Severity.Error);
+        }
+        finally
+        {
+            _buscandoCnpj = false;
         }
     }
 
@@ -168,7 +241,9 @@
                 _model.Bairro = end.Bairro;
                 _model.Cidade = end.Localidade;
                 _model.Uf = end.Uf;
-                Snackbar.Add("Endereço preenchido via CEP!", Severity.Success);
+                if (int.TryParse(end.Ibge, out var ibge) && ibge > 0)
+                    _model.CodigoIbgeMunicipio = ibge;
+                Snackbar.Add("Endereço e código IBGE preenchidos via CEP!", Severity.Success);
             }
             else
             {
@@ -182,6 +257,50 @@
         finally
         {
             _buscandoCep = false;
+        }
+    }
+
+    private async Task PreencherIbgeSeVazioAsync()
+    {
+        if (_buscandoIbge) return;
+        if (_model.CodigoIbgeMunicipio.HasValue && _model.CodigoIbgeMunicipio.Value > 0) return;
+
+        _buscandoIbge = true;
+        try
+        {
+            var ibge = await CepService.BuscarCodigoIbgeAsync(_model.Cep, _model.Cidade, _model.Uf);
+            if (ibge.HasValue)
+            {
+                _model.CodigoIbgeMunicipio = ibge.Value;
+                Snackbar.Add($"Código IBGE ({ibge.Value}) preenchido automaticamente!", Severity.Info);
+            }
+        }
+        finally
+        {
+            _buscandoIbge = false;
+        }
+    }
+
+    private async Task BuscarIbgeManualAsync()
+    {
+        if (_buscandoIbge) return;
+        _buscandoIbge = true;
+        try
+        {
+            var ibge = await CepService.BuscarCodigoIbgeAsync(_model.Cep, _model.Cidade, _model.Uf);
+            if (ibge.HasValue)
+            {
+                _model.CodigoIbgeMunicipio = ibge.Value;
+                Snackbar.Add($"Código IBGE ({ibge.Value}) encontrado!", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add("Não foi possível localizar o Código IBGE. Informe CEP ou Cidade e UF válidos.", Severity.Warning);
+            }
+        }
+        finally
+        {
+            _buscandoIbge = false;
         }
     }
 
@@ -217,7 +336,8 @@
                     _model.Uf,
                     _model.Cep,
                     _model.RegimeTributario,
-                    _model.MetodoCusteio);
+                    _model.MetodoCusteio,
+                    _model.CodigoIbgeMunicipio);
 
                 var result = await Mediator.Send(command);
                 if (result.Sucesso)
@@ -248,7 +368,8 @@
                     _model.Uf,
                     _model.Cep,
                     _model.RegimeTributario,
-                    _model.MetodoCusteio);
+                    _model.MetodoCusteio,
+                    _model.CodigoIbgeMunicipio);
 
                 var result = await Mediator.Send(command);
                 if (result.Sucesso)

@@ -34,6 +34,17 @@
             document.body.removeChild(link);
             URL.revokeObjectURL(link.href);
         };
+        window.printCupomElement = function (elementId, title) {
+            var el = document.getElementById(elementId);
+            if (!el) { window.print(); return; }
+            var win = window.open('', '_blank', 'width=420,height=700');
+            if (!win) { window.print(); return; }
+            win.document.open();
+            win.document.write('<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>' + (title || 'Cupom') + '</title>' +
+                '<style>@@page{size:80mm auto;margin:4mm;}body{font-family:"Courier New",Courier,monospace;font-size:12px;color:#000;background:#fff;margin:0;padding:8px;width:320px;margin:0 auto;}hr{border:none;border-top:1px dashed #000;margin:6px 0;}table{width:100%;border-collapse:collapse;}td,th{padding:2px 0;font-size:11px;vertical-align:top;}img{max-width:100%;height:auto;}</style>' +
+                '</head><body>' + el.innerHTML + '<script>(function(){function doPrint(){setTimeout(function(){window.print();},120);}window.onload=function(){var imgs=Array.prototype.slice.call(document.images||[]);var pending=imgs.filter(function(i){return !i.complete;});if(!pending.length){doPrint();return;}var left=pending.length;var done=false;function step(){if(done)return;left--;if(left<=0){done=true;doPrint();}}pending.forEach(function(i){i.addEventListener("load",step);i.addEventListener("error",step);});setTimeout(function(){if(!done){done=true;doPrint();}},1500);};})();<\/script></body></html>');
+            win.document.close();
+        };
     </script>
 </body>
 

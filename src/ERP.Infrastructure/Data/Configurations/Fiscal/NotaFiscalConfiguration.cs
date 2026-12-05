@@ -95,12 +95,15 @@ public class NotaFiscalConfiguration : IEntityTypeConfiguration<NotaFiscal>
 
         // Índices
         builder.HasIndex(n => new { n.EmpresaId, n.Modelo, n.Serie, n.Numero }).IsUnique();
-        builder.HasIndex(n => new { n.EmpresaId, n.ChaveAcesso }).IsUnique();
+        builder.HasIndex(n => new { n.EmpresaId, n.ChaveAcesso })
+            .IsUnique()
+            .HasFilter("\"ChaveAcesso\" IS NOT NULL AND \"ChaveAcesso\" <> ''");
         builder.HasIndex(n => new { n.EmpresaId, n.Status });
         builder.HasIndex(n => new { n.EmpresaId, n.DataEmissao });
         builder.HasIndex(n => n.PedidoVendaId);
         builder.HasIndex(n => n.FaturamentoId);
         builder.HasIndex(n => n.EntradaMercadoriaId);
+        builder.HasIndex(n => n.VendaPdvId);
     }
 }
 

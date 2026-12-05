@@ -11,6 +11,7 @@
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
 @inject ICepService CepService
+@inject ICnpjService CnpjService
 
 <PageTitle>@(Id.HasValue ? "Editar Cliente" : "Novo Cliente")</PageTitle>
 
@@ -45,7 +46,11 @@ else
                         </MudItem>
                     }
                     <MudItem xs="12" md="4">
-                        <MudTextField @bind-Value="_cpfCnpj" Label="@(_tipoPessoa == TipoPessoa.Fisica ? "CPF" : "CNPJ")" Required="true" />
+                        <MudTextField @bind-Value="_cpfCnpj" Label="@(_tipoPessoa == TipoPessoa.Fisica ? "CPF" : "CNPJ")" Required="true"
+                                      Adornment="@(_tipoPessoa == TipoPessoa.Juridica ? Adornment.End : Adornment.None)"
+                                      AdornmentIcon="@Icons.Material.Filled.Search"
+                                      OnAdornmentClick="@(async () => await BuscarCnpjCliente(true))"
+                                      OnBlur="OnCnpjBlur" />
                     </MudItem>
                     @if (_tipoPessoa == TipoPessoa.Juridica)
                     {
@@ -85,10 +90,13 @@ else
                     <MudCard Class="mb-3" Outlined="true">
                         <MudCardContent>
                             <MudGrid>
-                                <MudItem xs="4" md="2">
-                                    <MudTextField @bind-Value="end.Cep" Label="CEP" MaxLength="9" OnBlur="@(async () => await BuscarCep(end))" />
+                                <MudItem xs="12" md="3">
+                                    <MudTextField @bind-Value="end.Cep" Label="CEP" MaxLength="9"
+                                                  Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Search"
+                                                  OnAdornmentClick="@(async () => await BuscarCep(end, true))"
+                                                  OnBlur="@(async () => await BuscarCep(end))" />
                                 </MudItem>
-                                <MudItem xs="8" md="6">
+                                <MudItem xs="12" md="5">
                                     <MudTextField @bind-Value="end.Logradouro" Label="Logradouro" />
                                 </MudItem>
                                 <MudItem xs="4" md="2">
@@ -100,13 +108,16 @@ else
                                 <MudItem xs="12" md="4">
                                     <MudTextField @bind-Value="end.Bairro" Label="Bairro" />
                                 </MudItem>
-                                <MudItem xs="8" md="5">
+                                <MudItem xs="8" md="3">
                                     <MudTextField @bind-Value="end.Cidade" Label="Cidade" />
                                 </MudItem>
                                 <MudItem xs="4" md="1">
                                     <MudTextField @bind-Value="end.Uf" Label="UF" MaxLength="2" />
                                 </MudItem>
-                                <MudItem xs="12" md="2" Class="d-flex align-center">
+                                <MudItem xs="6" md="2">
+                                    <MudNumericField T="int?" @bind-Value="end.CodigoIbge" Label="Cód. IBGE" HelperText="7 dígitos" />
+                                </MudItem>
+                                <MudItem xs="6" md="2" Class="d-flex align-center">
                                     <MudSwitch @bind-Value="end.Principal" Label="Principal" Color="Color.Primary" />
                                 </MudItem>
                             </MudGrid>
@@ -131,6 +142,8 @@ else
     [Parameter] public int? Id { get; set; }
 
     private bool _carregando = false;
+    private bool _buscandoCnpj = false;
+    private string? _ultimoCnpjConsultado;
     private TipoPessoa _tipoPessoa = TipoPessoa.Fisica;
     private string _nome = string.Empty;
     private string _nomeFantasia = string.Empty;
@@ -157,6 +170,7 @@ else
                 _nome = c.Nome;
                 _nomeFantasia = c.NomeFantasia ?? string.Empty;
                 _cpfCnpj = c.CpfCnpj;
+                _ultimoCnpjConsultado = new string((_cpfCnpj ?? string.Empty).Where(char.IsDigit).ToArray());
                 _inscricaoEstadual = c.InscricaoEstadual ?? string.Empty;
                 _email = c.Email ?? string.Empty;
                 _telefone = c.Telefone ?? string.Empty;
@@ -167,19 +181,92 @@ else
                 _enderecos = c.Enderecos.Select(e => new CreateEnderecoRequest
                 {
                     Logradouro = e.Logradouro, Numero = e.Numero, Complemento = e.Complemento,
-                    Bairro = e.Bairro, Cidade = e.Cidade, Uf = e.Uf, Cep = e.Cep, Principal = e.Principal
+                    Bairro = e.Bairro, Cidade = e.Cidade, Uf = e.Uf, Cep = e.Cep, CodigoIbge = e.CodigoIbge, Principal = e.Principal
                 }).ToList();
             }
             _carregando = false;
         }
     }
 
+    private async Task OnCnpjBlur()
+    {
+        if (_tipoPessoa != TipoPessoa.Juridica) return;
+        var cnpjLimpo = new string((_cpfCnpj ?? string.Empty).Where(char.IsDigit).ToArray());
+        if (cnpjLimpo.Length != 14 || cnpjLimpo == _ultimoCnpjConsultado) return;
+        await BuscarCnpjCliente(false);
+    }
+
+    private async Task BuscarCnpjCliente(bool mostrarAviso)
+    {
+        if (_tipoPessoa != TipoPessoa.Juridica || _buscandoCnpj) return;
+        var cnpjLimpo = new string((_cpfCnpj ?? string.Empty).Where(char.IsDigit).ToArray());
+        if (cnpjLimpo.Length != 14)
+        {
+            if (mostrarAviso) Snackbar.Add("Informe um CNPJ válido com 14 dígitos.", Severity.Warning);
+            return;
+        }
+
+        _buscandoCnpj = true;
+        try
+        {
+            var dados = await CnpjService.ConsultarCnpjAsync(cnpjLimpo);
+            if (dados != null)
+            {
+                _ultimoCnpjConsultado = cnpjLimpo;
+                _cpfCnpj = dados.Cnpj;
+                _nome = dados.RazaoSocial;
+                if (!string.IsNullOrWhiteSpace(dados.NomeFantasia)) _nomeFantasia = dados.NomeFantasia;
+                if (!string.IsNullOrWhiteSpace(dados.InscricaoEstadual)) _inscricaoEstadual = dados.InscricaoEstadual;
+                if (!string.IsNullOrWhiteSpace(dados.Email)) _email = dados.Email;
+                if (!string.IsNullOrWhiteSpace(dados.Telefone)) _telefone = dados.Telefone;
+
+                if (!string.IsNullOrWhiteSpace(dados.Logradouro) || !string.IsNullOrWhiteSpace(dados.Cep))
+                {
+                    var end = _enderecos.FirstOrDefault(e => e.Principal) ?? _enderecos.FirstOrDefault();
+                    if (end == null)
+                    {
+                        end = new CreateEnderecoRequest { Principal = true };
+                        _enderecos.Add(end);
+                    }
+                    if (!string.IsNullOrWhiteSpace(dados.Cep)) end.Cep = dados.Cep;
+                    if (!string.IsNullOrWhiteSpace(dados.Logradouro)) end.Logradouro = dados.Logradouro;
+                    if (!string.IsNullOrWhiteSpace(dados.Numero)) end.Numero = dados.Numero;
+                    if (!string.IsNullOrWhiteSpace(dados.Complemento)) end.Complemento = dados.Complemento;
+                    if (!string.IsNullOrWhiteSpace(dados.Bairro)) end.Bairro = dados.Bairro;
+                    if (!string.IsNullOrWhiteSpace(dados.Cidade)) end.Cidade = dados.Cidade;
+                    if (!string.IsNullOrWhiteSpace(dados.Uf)) end.Uf = dados.Uf;
+                    if (!end.CodigoIbge.HasValue || end.CodigoIbge <= 0)
+                        end.CodigoIbge = await CepService.BuscarCodigoIbgeAsync(end.Cep, end.Cidade, end.Uf);
+                }
+
+                Snackbar.Add("Dados do cliente preenchidos via CNPJ!", Severity.Success);
+            }
+            else if (mostrarAviso)
+            {
+                Snackbar.Add("CNPJ não encontrado ou inválido.", Severity.Warning);
+            }
+        }
+        catch
+        {
+            if (mostrarAviso) Snackbar.Add("Erro ao consultar CNPJ.", Severity.Error);
+        }
+        finally
+        {
+            _buscandoCnpj = false;
+        }
+    }
+
     private void AdicionarEndereco() => _enderecos.Add(new CreateEnderecoRequest { Principal = !_enderecos.Any() });
 
-    private async Task BuscarCep(CreateEnderecoRequest end)
+    private async Task BuscarCep(CreateEnderecoRequest end, bool mostrarAviso = false)
     {
-        var cepLimpo = new string(end.Cep.Where(char.IsDigit).ToArray());
-        if (cepLimpo.Length != 8) return;
+        var cepLimpo = new string((end.Cep ?? string.Empty).Where(char.IsDigit).ToArray());
+        if (cepLimpo.Length != 8)
+        {
+            if (mostrarAviso) Snackbar.Add("Informe um CEP válido com 8 dígitos.", Severity.Warning);
+            return;
+        }
+
         var resultado = await CepService.BuscarPorCepAsync(cepLimpo);
         if (resultado != null)
         {
@@ -187,7 +274,19 @@ else
             end.Bairro = resultado.Bairro;
             end.Cidade = resultado.Localidade;
             end.Uf = resultado.Uf;
+            if (int.TryParse(resultado.Ibge, out var ibge) && ibge > 0)
+            {
+                end.CodigoIbge = ibge;
+            }
+            else
+            {
+                end.CodigoIbge = await CepService.BuscarCodigoIbgeAsync(cepLimpo, end.Cidade, end.Uf);
+            }
             StateHasChanged();
+        }
+        else if (mostrarAviso)
+        {
+            Snackbar.Add("CEP não encontrado.", Severity.Warning);
         }
     }
 
@@ -195,7 +294,7 @@ else
     {
         if (Id.HasValue)
         {
-            var result = await Mediator.Send(new UpdateClienteCommand(Id.Value, _nome, _tipoPessoa, _cpfCnpj, _email, _telefone, _celular, _nomeFantasia, _inscricaoEstadual, _limiteCredito, _observacoes, _ativo));
+            var result = await Mediator.Send(new UpdateClienteCommand(Id.Value, _nome, _tipoPessoa, _cpfCnpj, _email, _telefone, _celular, _nomeFantasia, _inscricaoEstadual, _limiteCredito, _observacoes, _ativo, _enderecos));
             if (result.Sucesso) { Snackbar.Add("Cliente atualizado.", Severity.Success); Nav.NavigateTo("/cadastros/clientes"); }
             else Snackbar.Add(string.Join(", ", result.Erros), Severity.Error);
         }

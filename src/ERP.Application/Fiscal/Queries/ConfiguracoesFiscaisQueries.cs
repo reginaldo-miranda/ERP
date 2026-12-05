@@ -61,7 +61,10 @@ public class GetRegimeTributarioQueryHandler : IRequestHandler<GetRegimeTributar
             AliquotaCreditoSimples = regime.AliquotaCreditoSimples,
             IncentivadorCultural = regime.IncentivadorCultural,
             PermiteCreditoIcms = regime.PermiteCreditoIcms,
-            MensagemPadraoNotas = regime.MensagemPadraoNotas
+            MensagemPadraoNotas = regime.MensagemPadraoNotas,
+            AutoContingency = regime.AutoContingency,
+            ReformaAtiva = regime.ReformaAtiva,
+            PastaArquivamentoXml = regime.PastaArquivamentoXml
         };
     }
 }

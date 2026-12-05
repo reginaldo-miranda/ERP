@@ -12,6 +12,7 @@ public class EmitirNotaFiscalCommand : IRequest<EmissaoFiscalResultDto>
 {
     public int? PedidoVendaId { get; set; }
     public int? EntradaMercadoriaId { get; set; }
+    public int? VendaPdvId { get; set; }
     public ModeloDocumentoFiscal Modelo { get; set; } = ModeloDocumentoFiscal.NFe;
     public TipoOperacaoFiscal TipoOperacao { get; set; } = TipoOperacaoFiscal.Saida;
     public string NaturezaOperacao { get; set; } = "VENDA DE MERCADORIAS";
@@ -146,6 +147,57 @@ public class EmitirNotaFiscalCommandHandler : IRequestHandler<EmitirNotaFiscalCo
                 });
             }
         }
+        else if (request.VendaPdvId.HasValue && request.VendaPdvId.Value > 0)
+        {
+            var vendaPdv = await _context.VendasPdv.AsNoTracking()
+                .IgnoreQueryFilters()
+                .Include(v => v.Cliente)
+                    .ThenInclude(c => c!.Enderecos)
+                .Include(v => v.Itens)
+                    .ThenInclude(i => i.Produto)
+                .FirstOrDefaultAsync(v => v.Id == request.VendaPdvId.Value && v.EmpresaId == empresaId, cancellationToken)
+                ?? throw new KeyNotFoundException($"Venda PDV #{request.VendaPdvId} não encontrada.");
+
+            clienteId = vendaPdv.ClienteId;
+            cpfCnpj = vendaPdv.Cliente?.CpfCnpj ?? vendaPdv.ConsumidorCpf ?? cpfCnpj;
+            razaoSocial = vendaPdv.Cliente?.Nome ?? vendaPdv.ConsumidorNome ?? razaoSocial;
+            ie = vendaPdv.Cliente?.InscricaoEstadual ?? ie;
+            email = vendaPdv.Cliente?.Email ?? email;
+            telefone = vendaPdv.Cliente?.Telefone ?? telefone;
+
+            var enderecoCliente = vendaPdv.Cliente?.Enderecos.FirstOrDefault(e => e.Principal)
+                               ?? vendaPdv.Cliente?.Enderecos.FirstOrDefault();
+            if (enderecoCliente != null)
+            {
+                logradouro = enderecoCliente.Logradouro;
+                numero = enderecoCliente.Numero ?? numero;
+                bairro = enderecoCliente.Bairro ?? bairro;
+                municipio = enderecoCliente.Cidade;
+                ufDestino = !string.IsNullOrWhiteSpace(enderecoCliente.Uf) ? enderecoCliente.Uf : ufDestino;
+                cep = enderecoCliente.Cep;
+                cMun = enderecoCliente.CodigoIbge?.ToString() ?? cMun;
+            }
+
+            foreach (var itemPdv in vendaPdv.Itens)
+            {
+                itensCalculo.Add(new CalculoItemInputDto
+                {
+                    ProdutoId = itemPdv.ProdutoId,
+                    Codigo = itemPdv.Produto?.Codigo ?? itemPdv.CodigoProduto,
+                    Descricao = itemPdv.Produto?.Nome ?? itemPdv.NomeProduto,
+                    Ncm = itemPdv.Produto?.Ncm ?? "00000000",
+                    Cfop = itemPdv.Produto?.Cfop ?? (ufDestino == empresa.Uf ? "5102" : "6102"),
+                    UnidadeMedida = "UN",
+                    Quantidade = itemPdv.Quantidade,
+                    ValorUnitario = itemPdv.ValorUnitario,
+                    Desconto = itemPdv.ValorDesconto,
+                    Frete = 0,
+                    Seguro = 0,
+                    OutrasDespesas = 0,
+                    OrigemMercadoria = 0
+                });
+            }
+        }
         else if (request.Itens.Any())
         {
             itensCalculo.AddRange(request.Itens);
@@ -178,9 +230,17 @@ public class EmitirNotaFiscalCommandHandler : IRequestHandler<EmitirNotaFiscalCo
             ? (regime?.SerieNFePadrao ?? 1)
             : (regime?.SerieNFCePadrao ?? 1);
 
-        int proximoNumero = (request.Modelo == ModeloDocumentoFiscal.NFe
+        int ultimoRegime = request.Modelo == ModeloDocumentoFiscal.NFe
             ? (regime?.UltimoNumeroNFe ?? 0)
-            : (regime?.UltimoNumeroNFCe ?? 0)) + 1;
+            : (regime?.UltimoNumeroNFCe ?? 0);
+
+        int maxNumeroBanco = await _context.NotasFiscais
+            .IgnoreQueryFilters()
+            .Where(n => n.EmpresaId == empresaId && n.Modelo == request.Modelo && n.Serie == serie)
+            .Select(n => (int?)n.Numero)
+            .MaxAsync(cancellationToken) ?? 0;
+
+        int proximoNumero = Math.Max(ultimoRegime, maxNumeroBanco) + 1;
 
         var notaFiscal = new NotaFiscal
         {
@@ -215,6 +275,7 @@ public class EmitirNotaFiscalCommandHandler : IRequestHandler<EmitirNotaFiscalCo
             PedidoVendaId = request.PedidoVendaId,
             FaturamentoId = faturamentoId,
             EntradaMercadoriaId = request.EntradaMercadoriaId,
+            VendaPdvId = request.VendaPdvId,
 
             // Totais
             ValorProdutos = resultadoCalculo.ValorProdutos,

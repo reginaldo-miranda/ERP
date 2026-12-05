@@ -1,6 +1,7 @@
 using ERP.Application.Common.Interfaces;
 using ERP.Application.Common.Models;
 using ERP.Application.Empresas.DTOs;
+using ERP.Application.Fiscal.Common;
 using ERP.Domain.Core.Entities;
 using FluentValidation;
 using MediatR;
@@ -23,7 +24,8 @@ public record CriarEmpresaCommand(
     string? Uf,
     string? Cep,
     string? RegimeTributario,
-    string? MetodoCusteio) : IRequest<Result<EmpresaDto>>;
+    string? MetodoCusteio,
+    int? CodigoIbgeMunicipio = null) : IRequest<Result<EmpresaDto>>;
 
 public class CriarEmpresaCommandValidator : AbstractValidator<CriarEmpresaCommand>
 {
@@ -43,11 +45,16 @@ public class CriarEmpresaCommandHandler : IRequestHandler<CriarEmpresaCommand, R
 {
     private readonly IApplicationDbContext _context;
     private readonly ICurrentUserService _currentUser;
+    private readonly IApiNfeSyncService _apiNfeSync;
 
-    public CriarEmpresaCommandHandler(IApplicationDbContext context, ICurrentUserService currentUser)
+    public CriarEmpresaCommandHandler(
+        IApplicationDbContext context,
+        ICurrentUserService currentUser,
+        IApiNfeSyncService apiNfeSync)
     {
         _context = context;
         _currentUser = currentUser;
+        _apiNfeSync = apiNfeSync;
     }
 
     public async Task<Result<EmpresaDto>> Handle(CriarEmpresaCommand request, CancellationToken cancellationToken)
@@ -67,6 +74,7 @@ public class CriarEmpresaCommandHandler : IRequestHandler<CriarEmpresaCommand, R
             Bairro = request.Bairro,
             Cidade = request.Cidade,
             Uf = request.Uf,
+            CodigoIbgeMunicipio = request.CodigoIbgeMunicipio,
             Cep = request.Cep,
             RegimeTributario = request.RegimeTributario,
             MetodoCusteio = request.MetodoCusteio
@@ -85,6 +93,8 @@ public class CriarEmpresaCommandHandler : IRequestHandler<CriarEmpresaCommand, R
             });
             await _context.SaveChangesAsync(cancellationToken);
         }
+
+        await _apiNfeSync.SincronizarEmpresaAsync(empresa.Id, cancellationToken);
 
         return Result<EmpresaDto>.Ok(new EmpresaDto
         {

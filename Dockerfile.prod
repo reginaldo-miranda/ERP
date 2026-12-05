@@ -1,0 +1,28 @@
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+WORKDIR /src
+
+# Copiar arquivos de projeto e restaurar dependências
+COPY ERP.sln ./
+COPY src/ERP.Domain/ERP.Domain.csproj src/ERP.Domain/
+COPY src/ERP.Application/ERP.Application.csproj src/ERP.Application/
+COPY src/ERP.Infrastructure/ERP.Infrastructure.csproj src/ERP.Infrastructure/
+COPY src/ERP.Web/ERP.Web.csproj src/ERP.Web/
+RUN dotnet restore ERP.sln
+
+# Copiar código-fonte e publicar em Release
+COPY src/ src/
+RUN dotnet publish src/ERP.Web/ERP.Web.csproj -c Release -o /app/publish --no-restore
+
+FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS final
+WORKDIR /app
+
+ENV ASPNETCORE_URLS=http://0.0.0.0:5000 \
+    ASPNETCORE_ENVIRONMENT=Production \
+    TZ=America/Sao_Paulo
+
+RUN mkdir -p /app/xmls /app/wwwroot/uploads
+
+COPY --from=build /app/publish .
+
+EXPOSE 5000
+ENTRYPOINT ["dotnet", "ERP.Web.dll"]

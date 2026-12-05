@@ -268,11 +268,9 @@ else if (!_carregando && _contaBancariaId == null)
 
     protected override async Task OnInitializedAsync()
     {
-        await Task.WhenAll(
-            CarregarContasBancarias(),
-            CarregarPlanosContas(),
-            CarregarCentrosCusto()
-        );
+        await CarregarContasBancarias();
+        await CarregarPlanosContas();
+        await CarregarCentrosCusto();
     }
 
     private async Task CarregarContasBancarias()

@@ -2,6 +2,7 @@ using ERP.Application.Common.Exceptions;
 using ERP.Application.Common.Interfaces;
 using ERP.Application.Common.Models;
 using ERP.Application.Empresas.DTOs;
+using ERP.Application.Fiscal.Common;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -25,7 +26,8 @@ public record AtualizarEmpresaCommand(
     string? Uf,
     string? Cep,
     string? RegimeTributario,
-    string? MetodoCusteio) : IRequest<Result<EmpresaDto>>;
+    string? MetodoCusteio,
+    int? CodigoIbgeMunicipio = null) : IRequest<Result<EmpresaDto>>;
 
 public class AtualizarEmpresaCommandValidator : AbstractValidator<AtualizarEmpresaCommand>
 {
@@ -40,10 +42,12 @@ public class AtualizarEmpresaCommandValidator : AbstractValidator<AtualizarEmpre
 public class AtualizarEmpresaCommandHandler : IRequestHandler<AtualizarEmpresaCommand, Result<EmpresaDto>>
 {
     private readonly IApplicationDbContext _context;
+    private readonly IApiNfeSyncService _apiNfeSync;
 
-    public AtualizarEmpresaCommandHandler(IApplicationDbContext context)
+    public AtualizarEmpresaCommandHandler(IApplicationDbContext context, IApiNfeSyncService apiNfeSync)
     {
         _context = context;
+        _apiNfeSync = apiNfeSync;
     }
 
     public async Task<Result<EmpresaDto>> Handle(AtualizarEmpresaCommand request, CancellationToken cancellationToken)
@@ -67,10 +71,13 @@ public class AtualizarEmpresaCommandHandler : IRequestHandler<AtualizarEmpresaCo
         empresa.Cidade = request.Cidade;
         empresa.Uf = request.Uf;
         empresa.Cep = request.Cep;
+        if (request.CodigoIbgeMunicipio.HasValue)
+            empresa.CodigoIbgeMunicipio = request.CodigoIbgeMunicipio;
         empresa.RegimeTributario = request.RegimeTributario;
         empresa.MetodoCusteio = request.MetodoCusteio;
 
         await _context.SaveChangesAsync(cancellationToken);
+        await _apiNfeSync.SincronizarEmpresaAsync(empresa.Id, cancellationToken);
 
         return Result<EmpresaDto>.Ok(new EmpresaDto
         {
