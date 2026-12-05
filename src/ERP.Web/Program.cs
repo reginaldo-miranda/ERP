@@ -33,7 +33,7 @@ builder.Services.AddSwaggerGen();
 
 // Services do Blazor
 builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
+    .AddInteractiveServerComponents(options => options.DetailedErrors = true);
 
 // Autenticação no Blazor Server
 builder.Services.AddCascadingAuthenticationState();
@@ -65,8 +65,6 @@ using (var scope = app.Services.CreateScope())
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
-    app.UseHsts();
-    app.UseHttpsRedirection();
 }
 else
 {

@@ -48,6 +48,8 @@ services:
         condition: service_healthy
       api_nfe:
         condition: service_started
+    ports:
+      - "80:5000"
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://0.0.0.0:5000
@@ -57,24 +59,10 @@ services:
     volumes:
       - ./xmls:/app/xmls
       - ./uploads:/app/wwwroot/uploads
-
-  caddy:
-    image: caddy:2-alpine
-    container_name: erp-prod-proxy
-    restart: unless-stopped
-    depends_on:
-      - erp-web
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./Caddyfile.prod:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
+      - erp_prod_dataprotection:/root/.aspnet/DataProtection-Keys
 
 volumes:
   erp_prod_pgdata:
   api_nfe_storage:
   api_nfe_certs:
-  caddy_data:
-  caddy_config:
+  erp_prod_dataprotection:
