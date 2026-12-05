@@ -49,7 +49,7 @@ public class CreateCategoriaCommandHandler : IRequestHandler<CreateCategoriaComm
             Tipo = request.Tipo,
             CategoriaPaiId = request.CategoriaPaiId,
             Nivel = nivel,
-            EmpresaId = _empresaService.EmpresaId!.Value
+            EmpresaId = _empresaService.EmpresaId ?? 1
         };
 
         _context.Categorias.Add(categoria);

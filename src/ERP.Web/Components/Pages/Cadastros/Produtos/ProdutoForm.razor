@@ -892,6 +892,10 @@ else
                 Snackbar.Add(string.Join(", ", result.Erros), Severity.Error);
             }
         }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao cadastrar categoria: {ex.Message}", Severity.Error);
+        }
         finally
         {
             _salvandoNovaCategoria = false;
@@ -928,6 +932,10 @@ else
             {
                 Snackbar.Add(string.Join(", ", result.Erros), Severity.Error);
             }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao cadastrar unidade: {ex.Message}", Severity.Error);
         }
         finally
         {

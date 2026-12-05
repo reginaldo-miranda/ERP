@@ -39,7 +39,7 @@ public class CreateUnidadeMedidaCommandHandler : IRequestHandler<CreateUnidadeMe
         {
             Sigla = request.Sigla.ToUpper(),
             Descricao = request.Descricao,
-            EmpresaId = _empresaService.EmpresaId!.Value
+            EmpresaId = _empresaService.EmpresaId ?? 1
         };
 
         _context.UnidadesMedida.Add(unidade);
