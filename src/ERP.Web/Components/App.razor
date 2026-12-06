@@ -14,7 +14,25 @@
 
 <body>
     <Routes @rendermode="new InteractiveServerRenderMode(prerender: false)" />
-    <script src="_framework/blazor.web.js"></script>
+    <script src="_framework/blazor.web.js" autostart="false"></script>
+    <script>
+        (function () {
+            var useFallbackTransport = window.location.protocol === 'http:' &&
+                window.location.hostname !== 'localhost' &&
+                window.location.hostname !== '127.0.0.1';
+            if (useFallbackTransport) {
+                Blazor.start({
+                    circuit: {
+                        configureSignalR: function (builder) {
+                            builder.withUrl("/_blazor", { transport: 2 | 4 });
+                        }
+                    }
+                });
+            } else {
+                Blazor.start();
+            }
+        })();
+    </script>
     <script src="_content/MudBlazor/MudBlazor.min.js"></script>
     <script src="js/voice-assistant.js"></script>
     <script>
