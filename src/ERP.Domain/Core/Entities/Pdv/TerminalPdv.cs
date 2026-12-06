@@ -21,6 +21,7 @@ public class TerminalPdv : BaseEmpresaEntity, IAggregateRoot
     public ContaBancaria? ContaBancaria { get; set; }
 
     public string? ImpressoraCupom { get; set; }
+    public int? SerieNFCe { get; set; }
 
     public ICollection<SessaoCaixaPdv> Sessoes { get; set; } = new List<SessaoCaixaPdv>();
 }

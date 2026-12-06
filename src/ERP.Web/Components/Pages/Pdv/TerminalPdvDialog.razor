@@ -37,6 +37,9 @@
                 <MudTextField @bind-Value="_dto.ImpressoraCupom" Label="Impressora (opcional)" Variant="Variant.Outlined" Dense="true" Placeholder="Térmica 80mm" />
             </MudItem>
             <MudItem xs="12" sm="6">
+                <MudNumericField T="int?" @bind-Value="_dto.SerieNFCe" Label="Série NFC-e (opcional)" Variant="Variant.Outlined" Dense="true" Min="1" Max="999" Clearable="true" HelperText="Se vazio, usa a série padrão fiscal" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
                 <MudSelect T="int?" @bind-Value="_dto.DepositoId" Label="Depósito Padrão (Estoque)" Variant="Variant.Outlined" Dense="true" Clearable="true">
                     @foreach (var d in _depositos)
                     {
@@ -91,6 +94,7 @@
                 DepositoId = TerminalExistente.DepositoId,
                 ContaBancariaId = TerminalExistente.ContaBancariaId,
                 ImpressoraCupom = TerminalExistente.ImpressoraCupom,
+                SerieNFCe = TerminalExistente.SerieNFCe,
                 Ativo = TerminalExistente.Ativo
             };
         }

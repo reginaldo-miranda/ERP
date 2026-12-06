@@ -13,6 +13,7 @@ public class TerminalPdvDto
     public int? ContaBancariaId { get; set; }
     public string? ContaBancariaNome { get; set; }
     public string? ImpressoraCupom { get; set; }
+    public int? SerieNFCe { get; set; }
     public bool Ativo { get; set; }
     public bool PossuiSessaoAberta { get; set; }
     public string? OperadorAtual { get; set; }
@@ -26,6 +27,7 @@ public class SalvarTerminalPdvDto
     public int? DepositoId { get; set; }
     public int? ContaBancariaId { get; set; }
     public string? ImpressoraCupom { get; set; }
+    public int? SerieNFCe { get; set; }
     public bool Ativo { get; set; } = true;
 }
 

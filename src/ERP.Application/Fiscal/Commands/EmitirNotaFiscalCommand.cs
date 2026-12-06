@@ -90,6 +90,7 @@ public class EmitirNotaFiscalCommandHandler : IRequestHandler<EmitirNotaFiscalCo
         string? cMun = request.DestinatarioCodigoIbgeMunicipio;
         string? cep = request.DestinatarioCep;
         int? faturamentoId = null;
+        int? serieTerminalNfce = null;
 
         // 1. Se originado de Pedido de Venda
         if (request.PedidoVendaId.HasValue && request.PedidoVendaId.Value > 0)
@@ -151,12 +152,15 @@ public class EmitirNotaFiscalCommandHandler : IRequestHandler<EmitirNotaFiscalCo
         {
             var vendaPdv = await _context.VendasPdv.AsNoTracking()
                 .IgnoreQueryFilters()
+                .Include(v => v.TerminalPdv)
                 .Include(v => v.Cliente)
                     .ThenInclude(c => c!.Enderecos)
                 .Include(v => v.Itens)
                     .ThenInclude(i => i.Produto)
                 .FirstOrDefaultAsync(v => v.Id == request.VendaPdvId.Value && v.EmpresaId == empresaId, cancellationToken)
                 ?? throw new KeyNotFoundException($"Venda PDV #{request.VendaPdvId} não encontrada.");
+
+            serieTerminalNfce = vendaPdv.TerminalPdv?.SerieNFCe;
 
             clienteId = vendaPdv.ClienteId;
             cpfCnpj = vendaPdv.Cliente?.CpfCnpj ?? vendaPdv.ConsumidorCpf ?? cpfCnpj;
@@ -226,13 +230,14 @@ public class EmitirNotaFiscalCommandHandler : IRequestHandler<EmitirNotaFiscalCo
             cancellationToken);
 
         // 3. Montar Cabeçalho da Nota Fiscal
+        int seriePadraoNfce = regime?.SerieNFCePadrao ?? 1;
         int serie = request.Modelo == ModeloDocumentoFiscal.NFe
             ? (regime?.SerieNFePadrao ?? 1)
-            : (regime?.SerieNFCePadrao ?? 1);
+            : (serieTerminalNfce is > 0 ? serieTerminalNfce.Value : seriePadraoNfce);
 
         int ultimoRegime = request.Modelo == ModeloDocumentoFiscal.NFe
             ? (regime?.UltimoNumeroNFe ?? 0)
-            : (regime?.UltimoNumeroNFCe ?? 0);
+            : (serie == seriePadraoNfce ? (regime?.UltimoNumeroNFCe ?? 0) : 0);
 
         int maxNumeroBanco = await _context.NotasFiscais
             .IgnoreQueryFilters()
@@ -241,10 +246,22 @@ public class EmitirNotaFiscalCommandHandler : IRequestHandler<EmitirNotaFiscalCo
             .MaxAsync(cancellationToken) ?? 0;
 
         int proximoNumero = Math.Max(ultimoRegime, maxNumeroBanco) + 1;
+        var dataEmissao = DateTime.UtcNow;
+        int codigoNumerico = Random.Shared.Next(10000000, 99999999);
+        string chaveInicial = _fiscalService.GerarChaveAcesso(
+            string.IsNullOrWhiteSpace(empresa.Uf) ? "SP" : empresa.Uf,
+            dataEmissao,
+            empresa.Cnpj ?? string.Empty,
+            (int)request.Modelo,
+            serie,
+            proximoNumero,
+            (int)TipoEmissaoFiscal.Normal,
+            codigoNumerico);
 
         var notaFiscal = new NotaFiscal
         {
             EmpresaId = empresaId,
+            ChaveAcesso = chaveInicial,
             Modelo = request.Modelo,
             Serie = serie,
             Numero = proximoNumero,
@@ -253,8 +270,8 @@ public class EmitirNotaFiscalCommandHandler : IRequestHandler<EmitirNotaFiscalCo
             TipoEmissao = TipoEmissaoFiscal.Normal,
             Ambiente = regime?.Ambiente ?? AmbienteFiscal.Homologacao,
             Status = StatusNotaFiscal.Rascunho,
-            DataEmissao = DateTime.UtcNow,
-            DataSaidaEntrada = DateTime.UtcNow,
+            DataEmissao = dataEmissao,
+            DataSaidaEntrada = dataEmissao,
 
             ClienteId = clienteId,
             FornecedorId = request.FornecedorId,

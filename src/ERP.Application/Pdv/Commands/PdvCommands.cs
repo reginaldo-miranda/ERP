@@ -61,6 +61,7 @@ public class PdvCommandsHandler :
         terminal.DepositoId = dto.DepositoId;
         terminal.ContaBancariaId = dto.ContaBancariaId;
         terminal.ImpressoraCupom = dto.ImpressoraCupom?.Trim();
+        terminal.SerieNFCe = dto.SerieNFCe is > 0 ? dto.SerieNFCe : null;
         terminal.Ativo = dto.Ativo;
 
         await _context.SaveChangesAsync(cancellationToken);

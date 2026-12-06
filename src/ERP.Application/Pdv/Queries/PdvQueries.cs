@@ -53,6 +53,7 @@ public class PdvQueriesHandler :
                 ContaBancariaId = t.ContaBancariaId,
                 ContaBancariaNome = t.ContaBancaria != null ? t.ContaBancaria.Descricao : null,
                 ImpressoraCupom = t.ImpressoraCupom,
+                SerieNFCe = t.SerieNFCe,
                 Ativo = t.Ativo,
                 PossuiSessaoAberta = t.Sessoes.Any(s => s.Status == StatusSessaoCaixa.Aberta),
                 OperadorAtual = t.Sessoes
