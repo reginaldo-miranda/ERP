@@ -161,6 +161,23 @@ public class CertificadoDigitalService : ICertificadoDigitalService
         return new X509Certificate2(pfxBytes, senha, X509KeyStorageFlags.Exportable | X509KeyStorageFlags.MachineKeySet);
     }
 
+    public async Task<(byte[] PfxBytes, string NomeArquivo, string Senha)?> ObterDadosParaSincronizacaoAsync(
+        int empresaId,
+        CancellationToken cancellationToken = default)
+    {
+        var certDb = await _context.CertificadosDigitais
+            .AsNoTracking()
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(c => c.EmpresaId == empresaId && c.Ativo, cancellationToken);
+
+        if (certDb == null || certDb.ArquivoBytes == null || certDb.ArquivoBytes.Length == 0)
+            return null;
+
+        byte[] pfxBytes = DescriptografarBytes(certDb.ArquivoBytes);
+        string senha = DescriptografarTexto(certDb.SenhaCriptografada);
+        return (pfxBytes, certDb.NomeArquivo, senha);
+    }
+
     public async Task RemoverCertificadoAsync(
         int empresaId,
         CancellationToken cancellationToken = default)

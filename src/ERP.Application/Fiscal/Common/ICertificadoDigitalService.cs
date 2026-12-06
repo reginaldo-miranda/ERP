@@ -32,6 +32,14 @@ public interface ICertificadoDigitalService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Obtém os bytes PFX, nome do arquivo e senha descriptografados do certificado ativo da empresa
+    /// para sincronização com o emissor externo api_nfe.
+    /// </summary>
+    Task<(byte[] PfxBytes, string NomeArquivo, string Senha)?> ObterDadosParaSincronizacaoAsync(
+        int empresaId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Remove o certificado digital da empresa.
     /// </summary>
     Task RemoverCertificadoAsync(

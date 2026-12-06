@@ -178,17 +178,38 @@ public class ApiNfeFiscalService : IFiscalService
         if (!response.IsSuccessStatusCode)
         {
             string errMsg = TryExtractError(rawJson) ?? $"Erro HTTP {(int)response.StatusCode} na api_nfe";
-            notaFiscal.Status = StatusNotaFiscal.Rejeitada;
-            notaFiscal.MotivoStatusSefaz = errMsg;
-            await _context.SaveChangesAsync(cancellationToken);
-
-            return new EmissaoFiscalResultDto
+            if (IndicaFaltaEmpresaOuCertificado(response.StatusCode, errMsg)
+                && await _apiNfeSync.SincronizarCertificadoDoBancoAsync(notaFiscal.EmpresaId, cancellationToken))
             {
-                Sucesso = false,
-                Mensagem = errMsg,
-                NotaFiscalId = notaFiscal.Id,
-                MotivoStatus = errMsg
-            };
+                try
+                {
+                    response = await _httpClient.PostAsJsonAsync(endpoint, body, JsonOptions, cancellationToken);
+                    rawJson = await response.Content.ReadAsStringAsync(cancellationToken);
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        errMsg = TryExtractError(rawJson) ?? $"Erro HTTP {(int)response.StatusCode} na api_nfe";
+                    }
+                }
+                catch (Exception ex)
+                {
+                    errMsg = $"Falha de comunicação com api_nfe: {ex.Message}";
+                }
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                notaFiscal.Status = StatusNotaFiscal.Rejeitada;
+                notaFiscal.MotivoStatusSefaz = errMsg;
+                await _context.SaveChangesAsync(cancellationToken);
+
+                return new EmissaoFiscalResultDto
+                {
+                    Sucesso = false,
+                    Mensagem = errMsg,
+                    NotaFiscalId = notaFiscal.Id,
+                    MotivoStatus = errMsg
+                };
+            }
         }
 
         var apiResp = JsonSerializer.Deserialize<ApiNfeEmitirResponse>(rawJson, JsonOptions);
@@ -406,41 +427,22 @@ public class ApiNfeFiscalService : IFiscalService
             if (cnpjLimpo.Length == 14)
             {
                 var certRes = await _httpClient.GetAsync($"/v1/empresas/{cnpjLimpo}/certificado", cancellationToken);
-                sw.Stop();
-                if (certRes.StatusCode == System.Net.HttpStatusCode.NotFound)
+                var (precisaSync, statusResult) = await AvaliarRespostaCertificadoAsync(certRes, ambiente, sw, cancellationToken);
+
+                if (precisaSync && await _apiNfeSync.SincronizarCertificadoDoBancoAsync(empresaId, cancellationToken))
                 {
-                    return new ConsultaStatusSefazResultDto
-                    {
-                        Online = true,
-                        CodigoStatus = 404,
-                        Motivo = "api_nfe Online, mas empresa ainda não sincronizada no emissor.",
-                        Ambiente = ambiente,
-                        TempoRespostaMs = sw.ElapsedMilliseconds,
-                        DataConsulta = DateTime.UtcNow
-                    };
+                    certRes = await _httpClient.GetAsync($"/v1/empresas/{cnpjLimpo}/certificado", cancellationToken);
+                    (_, statusResult) = await AvaliarRespostaCertificadoAsync(certRes, ambiente, sw, cancellationToken);
                 }
 
-                if (certRes.IsSuccessStatusCode)
+                if (statusResult != null)
                 {
-                    var certJson = await certRes.Content.ReadAsStringAsync(cancellationToken);
-                    using var doc = JsonDocument.Parse(certJson);
-                    bool exists = doc.RootElement.TryGetProperty("exists", out var exProp) && exProp.GetBoolean();
-                    bool hasError = doc.RootElement.TryGetProperty("error", out var errProp) && errProp.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(errProp.GetString());
-                    if (!exists || hasError)
-                    {
-                        return new ConsultaStatusSefazResultDto
-                        {
-                            Online = true,
-                            CodigoStatus = 400,
-                            Motivo = hasError
-                                ? $"api_nfe Online, certificado inválido: {errProp.GetString()}"
-                                : "api_nfe Online, mas sem certificado A1 enviado.",
-                            Ambiente = ambiente,
-                            TempoRespostaMs = sw.ElapsedMilliseconds,
-                            DataConsulta = DateTime.UtcNow
-                        };
-                    }
+                    sw.Stop();
+                    statusResult.TempoRespostaMs = sw.ElapsedMilliseconds;
+                    return statusResult;
                 }
+
+                sw.Stop();
             }
             else
             {
@@ -835,6 +837,84 @@ public class ApiNfeFiscalService : IFiscalService
         }
         catch { }
         return null;
+    }
+
+    private static bool IndicaFaltaEmpresaOuCertificado(System.Net.HttpStatusCode statusCode, string? errMsg)
+    {
+        if (statusCode == System.Net.HttpStatusCode.NotFound)
+            return true;
+
+        if (string.IsNullOrWhiteSpace(errMsg))
+            return false;
+
+        var m = errMsg.ToLowerInvariant();
+        return m.Contains("sem certificado")
+            || m.Contains("certificado não enviado")
+            || m.Contains("certificado nao enviado")
+            || m.Contains("certificado não encontrado")
+            || m.Contains("certificado nao encontrado")
+            || m.Contains("empresa não encontrada")
+            || m.Contains("empresa nao encontrada")
+            || m.Contains("empresa não sincronizada")
+            || m.Contains("empresa nao sincronizada");
+    }
+
+    private static async Task<(bool PrecisaSync, ConsultaStatusSefazResultDto? Resultado)> AvaliarRespostaCertificadoAsync(
+        HttpResponseMessage certRes,
+        AmbienteFiscal ambiente,
+        System.Diagnostics.Stopwatch sw,
+        CancellationToken cancellationToken)
+    {
+        if (certRes.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return (true, new ConsultaStatusSefazResultDto
+            {
+                Online = true,
+                CodigoStatus = 404,
+                Motivo = "api_nfe Online, mas empresa ainda não sincronizada no emissor.",
+                Ambiente = ambiente,
+                TempoRespostaMs = sw.ElapsedMilliseconds,
+                DataConsulta = DateTime.UtcNow
+            });
+        }
+
+        if (certRes.IsSuccessStatusCode)
+        {
+            var certJson = await certRes.Content.ReadAsStringAsync(cancellationToken);
+            using var doc = JsonDocument.Parse(certJson);
+            bool exists = doc.RootElement.TryGetProperty("exists", out var exProp) && exProp.GetBoolean();
+            bool hasError = doc.RootElement.TryGetProperty("error", out var errProp)
+                && errProp.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(errProp.GetString());
+
+            if (!exists && !hasError)
+            {
+                return (true, new ConsultaStatusSefazResultDto
+                {
+                    Online = true,
+                    CodigoStatus = 400,
+                    Motivo = "api_nfe Online, mas sem certificado A1 enviado.",
+                    Ambiente = ambiente,
+                    TempoRespostaMs = sw.ElapsedMilliseconds,
+                    DataConsulta = DateTime.UtcNow
+                });
+            }
+
+            if (hasError)
+            {
+                return (false, new ConsultaStatusSefazResultDto
+                {
+                    Online = true,
+                    CodigoStatus = 400,
+                    Motivo = $"api_nfe Online, certificado inválido: {errProp.GetString()}",
+                    Ambiente = ambiente,
+                    TempoRespostaMs = sw.ElapsedMilliseconds,
+                    DataConsulta = DateTime.UtcNow
+                });
+            }
+        }
+
+        return (false, null);
     }
 
     private sealed class ApiNfeEmitirResponse

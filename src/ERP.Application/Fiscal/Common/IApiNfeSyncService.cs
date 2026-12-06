@@ -14,4 +14,8 @@ public interface IApiNfeSyncService
         string nomeArquivo,
         string senha,
         CancellationToken cancellationToken = default);
+
+    Task<bool> SincronizarCertificadoDoBancoAsync(
+        int empresaId,
+        CancellationToken cancellationToken = default);
 }

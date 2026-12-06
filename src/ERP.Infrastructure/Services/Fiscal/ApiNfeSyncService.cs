@@ -20,6 +20,7 @@ public class ApiNfeSyncService : IApiNfeSyncService
 {
     private readonly HttpClient _httpClient;
     private readonly IApplicationDbContext _context;
+    private readonly ICertificadoDigitalService _certificadoService;
     private readonly ApiNfeOptions _options;
     private readonly ILogger<ApiNfeSyncService> _logger;
 
@@ -31,11 +32,13 @@ public class ApiNfeSyncService : IApiNfeSyncService
     public ApiNfeSyncService(
         HttpClient httpClient,
         IApplicationDbContext context,
+        ICertificadoDigitalService certificadoService,
         IOptions<ApiNfeOptions> options,
         ILogger<ApiNfeSyncService> logger)
     {
         _httpClient = httpClient;
         _context = context;
+        _certificadoService = certificadoService;
         _options = options.Value;
         _logger = logger;
     }
@@ -125,14 +128,48 @@ public class ApiNfeSyncService : IApiNfeSyncService
         }
     }
 
-    public async Task SincronizarCertificadoAsync(
+    public Task SincronizarCertificadoAsync(
         int empresaId,
         byte[] pfxBytes,
         string nomeArquivo,
         string senha,
         CancellationToken cancellationToken = default)
+        => EnviarCertificadoParaApiNfeAsync(empresaId, pfxBytes, nomeArquivo, senha, cancellationToken);
+
+    public async Task<bool> SincronizarCertificadoDoBancoAsync(
+        int empresaId,
+        CancellationToken cancellationToken = default)
     {
-        if (!_options.Enabled || pfxBytes.Length == 0) return;
+        if (!_options.Enabled) return false;
+
+        try
+        {
+            var dados = await _certificadoService.ObterDadosParaSincronizacaoAsync(empresaId, cancellationToken);
+            if (dados == null || dados.Value.PfxBytes.Length == 0)
+                return false;
+
+            return await EnviarCertificadoParaApiNfeAsync(
+                empresaId,
+                dados.Value.PfxBytes,
+                dados.Value.NomeArquivo,
+                dados.Value.Senha,
+                cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Erro ao obter/descriptografar certificado do banco para sincronizar empresa {EmpresaId}.", empresaId);
+            return false;
+        }
+    }
+
+    private async Task<bool> EnviarCertificadoParaApiNfeAsync(
+        int empresaId,
+        byte[] pfxBytes,
+        string nomeArquivo,
+        string senha,
+        CancellationToken cancellationToken)
+    {
+        if (!_options.Enabled || pfxBytes.Length == 0) return false;
 
         try
         {
@@ -141,10 +178,10 @@ public class ApiNfeSyncService : IApiNfeSyncService
                 .IgnoreQueryFilters()
                 .FirstOrDefaultAsync(e => e.Id == empresaId, cancellationToken);
 
-            if (empresa == null) return;
+            if (empresa == null) return false;
 
             var cnpjLimpo = OnlyDigits(empresa.Cnpj);
-            if (cnpjLimpo.Length != 14) return;
+            if (cnpjLimpo.Length != 14) return false;
 
             await SincronizarEmpresaAsync(empresaId, cancellationToken);
 
@@ -159,11 +196,15 @@ public class ApiNfeSyncService : IApiNfeSyncService
             {
                 var err = await res.Content.ReadAsStringAsync(cancellationToken);
                 _logger.LogWarning("Falha ao enviar certificado da empresa {Cnpj} para api_nfe: {Status} {Erro}", cnpjLimpo, res.StatusCode, err);
+                return false;
             }
+
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Erro ao sincronizar certificado da empresa {EmpresaId} com api_nfe.", empresaId);
+            return false;
         }
     }
 

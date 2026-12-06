@@ -358,6 +358,7 @@ public class SincronizarApiNfeCommandHandler : IRequestHandler<SincronizarApiNfe
             ?? throw new InvalidOperationException("Empresa ativa não identificada.");
 
         await _apiNfeSync.SincronizarEmpresaAsync(empresaId, cancellationToken);
+        await _apiNfeSync.SincronizarCertificadoDoBancoAsync(empresaId, cancellationToken);
         return await _fiscalService.ConsultarStatusSefazAsync(empresaId, cancellationToken);
     }
 }
