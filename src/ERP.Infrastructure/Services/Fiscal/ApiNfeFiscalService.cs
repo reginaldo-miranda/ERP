@@ -105,6 +105,11 @@ public class ApiNfeFiscalService : IFiscalService
         bool isNfce = notaFiscal.Modelo == ModeloDocumentoFiscal.NFCe;
         string endpoint = isNfce ? "/v1/nfce/emitir" : "/v1/nfe/emitir";
 
+        // O ERP é a fonte dos dados: antes de cada emissão, envia os dados atuais da empresa
+        // (CSC, IBGE, ambiente, endereço) e alinha a numeração da api_nfe com o número desta nota.
+        await _apiNfeSync.SincronizarEmpresaAsync(empresa.Id, cancellationToken);
+        await AlinharSequenciaApiNfeAsync(cnpjLimpo, isNfce, notaFiscal.Serie > 0 ? notaFiscal.Serie : 1, notaFiscal.Numero, cancellationToken);
+
         var itensPayload = notaFiscal.Itens.Select(it => new
         {
             codigo = it.CodigoProduto,
@@ -216,8 +221,23 @@ public class ApiNfeFiscalService : IFiscalService
         var doc = apiResp?.Documento ?? throw new InvalidOperationException("Resposta inválida da api_nfe.");
 
         notaFiscal.ChaveAcesso = doc.ChaveAcesso ?? notaFiscal.ChaveAcesso;
-        notaFiscal.Numero = doc.Numero > 0 ? doc.Numero : notaFiscal.Numero;
-        notaFiscal.Serie = doc.Serie > 0 ? doc.Serie : notaFiscal.Serie;
+        int serieRetornada = doc.Serie > 0 ? doc.Serie : notaFiscal.Serie;
+        int numeroRetornado = doc.Numero > 0 ? doc.Numero : notaFiscal.Numero;
+        if (numeroRetornado != notaFiscal.Numero || serieRetornada != notaFiscal.Serie)
+        {
+            bool numeroOcupado = await _context.NotasFiscais
+                .IgnoreQueryFilters()
+                .AnyAsync(n => n.Id != notaFiscal.Id
+                    && n.EmpresaId == notaFiscal.EmpresaId
+                    && n.Modelo == notaFiscal.Modelo
+                    && n.Serie == serieRetornada
+                    && n.Numero == numeroRetornado, cancellationToken);
+            if (!numeroOcupado)
+            {
+                notaFiscal.Numero = numeroRetornado;
+                notaFiscal.Serie = serieRetornada;
+            }
+        }
         notaFiscal.ProtocoloAutorizacao = doc.Protocolo;
 
         if (doc.Numero > 0)
@@ -837,6 +857,29 @@ public class ApiNfeFiscalService : IFiscalService
         }
         catch { }
         return null;
+    }
+
+    private async Task AlinharSequenciaApiNfeAsync(
+        string cnpjLimpo,
+        bool isNfce,
+        int serie,
+        int numeroNota,
+        CancellationToken cancellationToken)
+    {
+        if (numeroNota <= 0) return;
+        try
+        {
+            await _httpClient.PutAsJsonAsync($"/v1/empresas/{cnpjLimpo}/sequencia", new
+            {
+                modelo = isNfce ? "65" : "55",
+                serie,
+                ultimoNumero = numeroNota - 1
+            }, JsonOptions, cancellationToken);
+        }
+        catch
+        {
+            // Se falhar, a emissão segue e o número retornado pela api_nfe é tratado depois.
+        }
     }
 
     private static bool IndicaFaltaEmpresaOuCertificado(System.Net.HttpStatusCode statusCode, string? errMsg)
