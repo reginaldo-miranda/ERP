@@ -895,11 +895,12 @@ public class ApiNfeFiscalService : IFiscalService
             || string.Equals(doc.Status, "CONTINGENCIA", StringComparison.OrdinalIgnoreCase))
             return false;
 
-        if (doc.CStat == "204" || doc.CStat == "539")
+        if (doc.CStat == "204" || doc.CStat == "206" || doc.CStat == "539")
             return true;
 
         return !string.IsNullOrWhiteSpace(doc.Motivo)
-            && doc.Motivo.Contains("duplicidade", StringComparison.OrdinalIgnoreCase);
+            && (doc.Motivo.Contains("duplicidade", StringComparison.OrdinalIgnoreCase)
+                || doc.Motivo.Contains("inutilizada", StringComparison.OrdinalIgnoreCase));
     }
 
     private async Task AlinharSequenciaApiNfeAsync(
