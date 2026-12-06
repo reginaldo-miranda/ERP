@@ -849,6 +849,8 @@ public class ApiNfeFiscalService : IFiscalService
 
         var m = errMsg.ToLowerInvariant();
         return m.Contains("sem certificado")
+            || m.Contains("não configurado")
+            || m.Contains("nao configurado")
             || m.Contains("certificado não enviado")
             || m.Contains("certificado nao enviado")
             || m.Contains("certificado não encontrado")
