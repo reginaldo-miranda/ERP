@@ -139,11 +139,13 @@ public class ApiNfeFiscalService : IFiscalService
         object? destinatarioPayload = BuildDestinatarioPayload(notaFiscal, isNfce);
         var (pagamentosPayload, trocoPayload) = await BuildPagamentosPayloadAsync(notaFiscal, cancellationToken);
 
-        var body = new
+        int serieAtual = notaFiscal.Serie > 0 ? notaFiscal.Serie : 1;
+
+        object CriarPayload(string idempotencyKey) => new
         {
             empresaCnpj = cnpjLimpo,
-            idempotencyKey = $"erp-nf-{notaFiscal.Id}",
-            serie = notaFiscal.Serie > 0 ? notaFiscal.Serie : 1,
+            idempotencyKey,
+            serie = serieAtual,
             naturezaOperacao = notaFiscal.NaturezaOperacao,
             tipoOperacao = (int)notaFiscal.TipoOperacao,
             valorFrete = notaFiscal.ValorFrete,
@@ -156,6 +158,8 @@ public class ApiNfeFiscalService : IFiscalService
             pagamentos = pagamentosPayload,
             destinatario = destinatarioPayload
         };
+
+        var body = CriarPayload($"erp-nf-{notaFiscal.Id}");
 
         HttpResponseMessage response;
         string rawJson;
@@ -219,6 +223,32 @@ public class ApiNfeFiscalService : IFiscalService
 
         var apiResp = JsonSerializer.Deserialize<ApiNfeEmitirResponse>(rawJson, JsonOptions);
         var doc = apiResp?.Documento ?? throw new InvalidOperationException("Resposta inválida da api_nfe.");
+
+        const int maxTentativasDuplicidade = 100;
+        for (int tentativa = 0; tentativa < maxTentativasDuplicidade && EhRejeicaoDuplicidade(doc); tentativa++)
+        {
+            int proximoNumero = (doc.Numero > 0 ? doc.Numero : notaFiscal.Numero) + 1;
+            await AlinharSequenciaApiNfeAsync(cnpjLimpo, isNfce, serieAtual, proximoNumero, cancellationToken);
+
+            var retryBody = CriarPayload($"erp-nf-{notaFiscal.Id}-n{proximoNumero}");
+            try
+            {
+                var retryResponse = await _httpClient.PostAsJsonAsync(endpoint, retryBody, JsonOptions, cancellationToken);
+                var retryJson = await retryResponse.Content.ReadAsStringAsync(cancellationToken);
+                if (!retryResponse.IsSuccessStatusCode)
+                    break;
+
+                var retryResp = JsonSerializer.Deserialize<ApiNfeEmitirResponse>(retryJson, JsonOptions);
+                if (retryResp?.Documento == null)
+                    break;
+
+                doc = retryResp.Documento;
+            }
+            catch
+            {
+                break;
+            }
+        }
 
         notaFiscal.ChaveAcesso = doc.ChaveAcesso ?? notaFiscal.ChaveAcesso;
         int serieRetornada = doc.Serie > 0 ? doc.Serie : notaFiscal.Serie;
@@ -857,6 +887,19 @@ public class ApiNfeFiscalService : IFiscalService
         }
         catch { }
         return null;
+    }
+
+    private static bool EhRejeicaoDuplicidade(ApiNfeDocumentoDto doc)
+    {
+        if (string.Equals(doc.Status, "AUTORIZADO", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(doc.Status, "CONTINGENCIA", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (doc.CStat == "204" || doc.CStat == "539")
+            return true;
+
+        return !string.IsNullOrWhiteSpace(doc.Motivo)
+            && doc.Motivo.Contains("duplicidade", StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task AlinharSequenciaApiNfeAsync(
