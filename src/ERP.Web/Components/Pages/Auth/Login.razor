@@ -7,6 +7,7 @@
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
 @inject CustomAuthStateProvider AuthState
+@inject IWebHostEnvironment Env
 
 <PageTitle>Login — ERP Multi-Empresa</PageTitle>
 
@@ -70,33 +71,39 @@
                 </MudButton>
             </MudForm>
 
-            <MudDivider Class="my-5" />
+            @if (Env.IsDevelopment())
+            {
+                <MudDivider Class="my-5" />
 
-            <MudPaper Outlined="true" Class="pa-3 rounded-lg" Style="background-color: var(--mud-palette-background-grey);">
-                <MudText Typo="Typo.caption" Class="font-weight-bold" Color="Color.Primary">Acesso Rápido de Teste:</MudText>
-                <div class="d-flex justify-space-between align-center mt-1">
-                    <div>
-                        <MudText Typo="Typo.caption" Class="d-block"><b>Email:</b> admin@erp.com</MudText>
-                        <MudText Typo="Typo.caption" Class="d-block"><b>Senha:</b> Admin@123</MudText>
+                <MudPaper Outlined="true" Class="pa-3 rounded-lg" Style="background-color: var(--mud-palette-background-grey);">
+                    <MudText Typo="Typo.caption" Class="font-weight-bold" Color="Color.Primary">Acesso Rápido de Teste:</MudText>
+                    <div class="d-flex justify-space-between align-center mt-1">
+                        <div>
+                            <MudText Typo="Typo.caption" Class="d-block"><b>Email:</b> admin@erp.com</MudText>
+                            <MudText Typo="Typo.caption" Class="d-block"><b>Senha:</b> Admin@123</MudText>
+                        </div>
+                        <MudButton Variant="Variant.Outlined" 
+                                   Color="Color.Secondary" 
+                                   Size="Size.Small" 
+                                   OnClick="PreencherAdmin">
+                            Preencher
+                        </MudButton>
                     </div>
-                    <MudButton Variant="Variant.Outlined" 
-                               Color="Color.Secondary" 
-                               Size="Size.Small" 
-                               OnClick="PreencherAdmin">
-                        Preencher
-                    </MudButton>
-                </div>
-            </MudPaper>
+                </MudPaper>
+            }
         </MudCardContent>
     </MudCard>
 </div>
 
 @code {
+    [SupplyParameterFromQuery(Name = "ReturnUrl")]
+    public string? ReturnUrl { get; set; }
+
     private MudForm? _form;
     private bool _isValid;
     private bool _carregando;
-    private string _email = "admin@erp.com";
-    private string _senha = "Admin@123";
+    private string _email = string.Empty;
+    private string _senha = string.Empty;
     private string? _erroMensagem;
 
     private bool _mostrarSenha;
@@ -146,7 +153,19 @@
             {
                 await AuthState.LoginAsync(result.Dados.Usuario);
                 Snackbar.Add($"Login realizado com sucesso! Bem-vindo(a), {result.Dados.Usuario.NomeCompleto}!", Severity.Success);
-                Nav.NavigateTo("/");
+
+                if (AuthState.EhSomentePdv)
+                {
+                    Nav.NavigateTo("/pdv");
+                }
+                else if (!string.IsNullOrWhiteSpace(ReturnUrl) && ReturnUrl.StartsWith('/') && !ReturnUrl.StartsWith("//"))
+                {
+                    Nav.NavigateTo(ReturnUrl);
+                }
+                else
+                {
+                    Nav.NavigateTo("/");
+                }
             }
             else
             {

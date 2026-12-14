@@ -1,5 +1,6 @@
 @page "/vendas/pedidos"
 @using ERP.Application.Common.Interfaces
+@using ERP.Application.Fiscal.Commands
 @using ERP.Application.Vendas.Commands
 @using ERP.Application.Vendas.DTOs
 @using ERP.Application.Vendas.Queries
@@ -211,6 +212,9 @@
                         <MudMenuItem Icon="@Icons.Material.Filled.PictureAsPdf" OnClick="@(() => BaixarPdf(context.Id))">
                             Baixar / Imprimir PDF
                         </MudMenuItem>
+                        <MudMenuItem Icon="@Icons.Material.Filled.Print" OnClick="@(() => AbrirCupom(context.Id))">
+                            Imprimir Cupom
+                        </MudMenuItem>
 
                         @if (context.Status == StatusPedidoVenda.Pendente)
                         {
@@ -235,6 +239,28 @@
                         }
                         else if (context.Status == StatusPedidoVenda.Faturado)
                         {
+                            @if (_notasPorPedido.TryGetValue(context.Id, out var nota))
+                            {
+                                @if (nota.Modelo == ModeloDocumentoFiscal.NFCe)
+                                {
+                                    <MudMenuItem Icon="@Icons.Material.Filled.Print" Color="Color.Success" OnClick="@(() => AbrirCupom(context.Id))">
+                                        Imprimir NFC-e
+                                    </MudMenuItem>
+                                }
+                                else
+                                {
+                                    <MudMenuItem Icon="@Icons.Material.Filled.Print" Color="Color.Success" Href="@($"/api/notas-fiscais/{nota.Id}/danfe")" Target="_blank">
+                                        Imprimir DANFE
+                                    </MudMenuItem>
+                                }
+                            }
+                            <MudMenuItem Icon="@Icons.Material.Filled.Description" Color="Color.Primary" OnClick="@(() => EmitirDocumentoFiscalAsync(context.Id, context.Numero, ModeloDocumentoFiscal.NFe))">
+                                Emitir NF-e (Modelo 55)
+                            </MudMenuItem>
+                            <MudMenuItem Icon="@Icons.Material.Filled.Receipt" Color="Color.Secondary" OnClick="@(() => EmitirDocumentoFiscalAsync(context.Id, context.Numero, ModeloDocumentoFiscal.NFCe))">
+                                Emitir NFC-e (Modelo 65)
+                            </MudMenuItem>
+                            <MudDivider />
                             <MudMenuItem Icon="@Icons.Material.Filled.SettingsBackupRestore" Color="Color.Error" OnClick="@(() => CancelarPedido(context))">
                                 Cancelar & Estornar Venda
                             </MudMenuItem>
@@ -254,6 +280,7 @@
     private StatusPedidoVenda? _statusFiltro;
 
     private List<PedidoVendaListItemDto> _pedidos = new();
+    private Dictionary<int, (int Id, ModeloDocumentoFiscal Modelo)> _notasPorPedido = new();
     private List<Cliente> _clientes = new();
     private List<Deposito> _depositos = new();
 
@@ -298,6 +325,30 @@
             ));
 
             _pedidos = resultado.Itens.ToList();
+
+            var faturadoIds = _pedidos
+                .Where(p => p.Status == StatusPedidoVenda.Faturado)
+                .Select(p => p.Id)
+                .ToList();
+
+            if (faturadoIds.Count > 0)
+            {
+                var notas = await Context.NotasFiscais.AsNoTracking()
+                    .Where(n => n.PedidoVendaId.HasValue
+                        && faturadoIds.Contains(n.PedidoVendaId.Value)
+                        && (n.Status == StatusNotaFiscal.Autorizada || n.Status == StatusNotaFiscal.Assinada))
+                    .OrderByDescending(n => n.DataEmissao)
+                    .Select(n => new { PedidoVendaId = n.PedidoVendaId!.Value, n.Id, n.Modelo })
+                    .ToListAsync();
+
+                _notasPorPedido = notas
+                    .GroupBy(n => n.PedidoVendaId)
+                    .ToDictionary(g => g.Key, g => (g.First().Id, g.First().Modelo));
+            }
+            else
+            {
+                _notasPorPedido = new();
+            }
 
             // Recalcula cards
             var todos = await Context.PedidosVenda.AsNoTracking().ToListAsync();
@@ -434,18 +485,96 @@
         var dialog = await DialogService.ShowAsync<FaturarPedidoDialog>("Faturar Pedido", parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
         var result = await dialog.Result;
 
-        if (result != null && !result.Canceled && result.Data is FaturarPedidoDto dto)
+        if (result != null && !result.Canceled && result.Data is FaturarPedidoDialog.FaturarPedidoResultado res)
         {
             try
             {
-                var fatId = await Mediator.Send(new FaturarPedidoVendaCommand(dto));
+                var fatId = await Mediator.Send(new FaturarPedidoVendaCommand(res.Dto));
                 Snackbar.Add($"Pedido {item.Numero} faturado com sucesso! Baixa de estoque e títulos gerados.", Severity.Success);
+
+                if (res.ModeloFiscal.HasValue)
+                {
+                    await EmitirDocumentoFiscalAsync(item.Id, item.Numero, res.ModeloFiscal.Value);
+                }
+
                 await CarregarPedidos();
             }
             catch (Exception ex)
             {
                 Snackbar.Add($"Erro ao faturar: {ex.Message}", Severity.Error);
             }
+        }
+    }
+
+    private async Task EmitirDocumentoFiscalAsync(int pedidoVendaId, string pedidoNumero, ModeloDocumentoFiscal modelo)
+    {
+        var nomeDoc = modelo == ModeloDocumentoFiscal.NFCe ? "NFC-e" : "NF-e";
+        _carregando = true;
+        StateHasChanged();
+
+        try
+        {
+            var fiscalResult = await Mediator.Send(new EmitirNotaFiscalCommand
+            {
+                PedidoVendaId = pedidoVendaId,
+                Modelo = modelo,
+                TransmitirImediatamente = true
+            });
+
+            if (fiscalResult.Sucesso)
+            {
+                Snackbar.Add($"{nomeDoc} do pedido {pedidoNumero} emitida com sucesso!", Severity.Success);
+                if (modelo == ModeloDocumentoFiscal.NFCe)
+                {
+                    await CarregarPedidos();
+                    await AbrirCupom(pedidoVendaId, autoImprimir: true);
+                    return;
+                }
+                else if (fiscalResult.NotaFiscalId > 0)
+                {
+                    var imprimir = await DialogService.ShowMessageBoxAsync(
+                        $"{nomeDoc} Autorizada",
+                        $"Pedido {pedidoNumero} autorizado com sucesso.\nChave de acesso: {fiscalResult.ChaveAcesso}",
+                        yesText: $"Imprimir {nomeDoc}",
+                        cancelText: "OK");
+
+                    if (imprimir == true)
+                    {
+                        await JS.InvokeVoidAsync("openUrlOrDownload", $"/api/notas-fiscais/{fiscalResult.NotaFiscalId}/danfe", $"DANFE_NF_{fiscalResult.NotaFiscalId}.pdf");
+                    }
+                }
+                else
+                {
+                    await DialogService.ShowMessageBoxAsync(
+                        $"{nomeDoc} Autorizada",
+                        $"Pedido {pedidoNumero} autorizado com sucesso.\nChave de acesso: {fiscalResult.ChaveAcesso}",
+                        yesText: "OK");
+                }
+
+                await CarregarPedidos();
+            }
+            else
+            {
+                var motivo = string.IsNullOrWhiteSpace(fiscalResult.MotivoStatus) ? fiscalResult.Mensagem : fiscalResult.MotivoStatus;
+                Snackbar.Add($"Não foi possível autorizar a {nomeDoc} do pedido {pedidoNumero}: {motivo}", Severity.Warning);
+                await DialogService.ShowMessageBoxAsync(
+                    $"Retorno {nomeDoc} - Pedido {pedidoNumero}",
+                    $"Não foi possível autorizar:\n{motivo}",
+                    yesText: "Entendi");
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao emitir {nomeDoc} do pedido {pedidoNumero}: {ex.Message}", Severity.Error);
+            await DialogService.ShowMessageBoxAsync(
+                $"Erro ao emitir {nomeDoc}",
+                ex.Message,
+                yesText: "Fechar");
+        }
+        finally
+        {
+            _carregando = false;
+            StateHasChanged();
         }
     }
 
@@ -482,11 +611,26 @@
         {
             var pdfBytes = await Mediator.Send(new GerarPedidoVendaPdfQuery(id));
             string base64 = Convert.ToBase64String(pdfBytes);
-            await JS.InvokeVoidAsync("open", $"data:application/pdf;base64,{base64}", "_blank");
+            await JS.InvokeVoidAsync("openPdfFromBase64", base64, $"PedidoVenda_{id}.pdf");
         }
         catch (Exception ex)
         {
             Snackbar.Add($"Erro ao gerar PDF: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task AbrirCupom(int pedidoVendaId, bool autoImprimir = false)
+    {
+        var parameters = new DialogParameters<VendaCupomDialog>
+        {
+            { x => x.PedidoVendaId, pedidoVendaId },
+            { x => x.AutoImprimir, autoImprimir }
+        };
+        var dialog = await DialogService.ShowAsync<VendaCupomDialog>("Cupom Pedido", parameters, new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
+        var result = await dialog.Result;
+        if (result is { Canceled: false, Data: true })
+        {
+            await CarregarPedidos();
         }
     }
 }

@@ -1,0 +1,208 @@
+@using ERP.Application.Common.Interfaces
+@using ERP.Domain.Core.Entities.Cadastros
+@using Microsoft.EntityFrameworkCore
+@inject IApplicationDbContext Context
+
+<MudDialog MaxWidth="MaxWidth.Large" FullWidth="true">
+    <TitleContent>
+        <div class="d-flex align-center">
+            <MudIcon Icon="@Icons.Material.Filled.PhotoLibrary" Color="Color.Primary" Class="mr-2" />
+            <MudText Typo="Typo.h6">Catálogo de Produtos</MudText>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        <MudGrid Class="mb-3" Spacing="2" AlignItems="Center">
+            <MudItem xs="12" sm="7">
+                <MudTextField @bind-Value="_busca"
+                              Placeholder="Buscar por nome, código ou código de barras (EAN)..."
+                              Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Filled.Search"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Immediate="true"
+                              Clearable="true"
+                              AutoFocus="true" />
+            </MudItem>
+            <MudItem xs="10" sm="4">
+                <MudSelect T="int?" Label="Categoria" @bind-Value="_categoriaId" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
+                    <MudSelectItem T="int?" Value="@((int?)null)">Todas as categorias</MudSelectItem>
+                    @foreach (var cat in _categorias)
+                    {
+                        <MudSelectItem T="int?" Value="@((int?)cat.Id)">@cat.Nome</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="2" sm="1" Class="d-flex justify-end">
+                <MudTooltip Text="@(_modoLista ? "Visualizar em Grade com Fotos" : "Visualizar em Lista (1 linha)")">
+                    <MudIconButton Icon="@(_modoLista ? Icons.Material.Filled.GridView : Icons.Material.Filled.ViewList)"
+                                   Color="Color.Secondary"
+                                   OnClick="@(() => _modoLista = !_modoLista)" />
+                </MudTooltip>
+            </MudItem>
+        </MudGrid>
+
+        @if (_carregando)
+        {
+            <div class="d-flex justify-center pa-8">
+                <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+            </div>
+        }
+        else if (!ProdutosFiltrados.Any())
+        {
+            <MudAlert Severity="Severity.Info" Dense="true">Nenhum produto encontrado para o filtro informado.</MudAlert>
+        }
+        else if (_modoLista)
+        {
+            <div style="max-height: 60vh; overflow-y: auto; padding-right: 4px;" class="d-flex flex-column gap-1">
+                @foreach (var p in ProdutosFiltrados.Take(80))
+                {
+                    var saldo = _estoques.GetValueOrDefault(p.Id, 0m);
+                    <MudPaper Elevation="1" Outlined="true"
+                              Class="pa-2 d-flex align-center justify-space-between gap-2 cursor-pointer"
+                              @onclick="@(() => Selecionar(p))">
+                        <div class="d-flex align-center gap-2" style="min-width: 0; flex: 1;">
+                            @if (!string.IsNullOrWhiteSpace(p.ImagemUrl))
+                            {
+                                <MudImage Src="@p.ImagemUrl" Width="36" Height="36" ObjectFit="ObjectFit.Cover" Class="rounded" />
+                            }
+                            else
+                            {
+                                <div class="d-flex align-center justify-center rounded" style="width: 36px; height: 36px; flex-shrink: 0; background-color: var(--mud-palette-background-grey);">
+                                    <MudIcon Icon="@Icons.Material.Outlined.Inventory2" Size="Size.Small" Color="Color.Secondary" />
+                                </div>
+                            }
+                            <div style="min-width: 0; flex: 1;">
+                                <MudText Typo="Typo.body2" Class="font-weight-bold text-truncate">@p.Nome</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                    @(string.IsNullOrWhiteSpace(p.Codigo) ? $"#{p.Id}" : p.Codigo)
+                                    @(string.IsNullOrWhiteSpace(p.CodigoBarras) ? "" : $" • EAN: {p.CodigoBarras}")
+                                </MudText>
+                            </div>
+                        </div>
+                        <div class="d-flex align-center gap-2" style="flex-shrink: 0;">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@(saldo > 0 ? Color.Success : Color.Warning)" Class="ma-0">
+                                Est: @saldo.ToString("N0")
+                            </MudChip>
+                            <MudText Typo="Typo.subtitle2" Color="Color.Primary" Class="font-weight-bold" Style="min-width: 85px; text-align: right;">
+                                @p.PrecoVenda.ToString("C2")
+                            </MudText>
+                            <MudIcon Icon="@Icons.Material.Filled.AddCircleOutline" Color="Color.Success" Size="Size.Small" />
+                        </div>
+                    </MudPaper>
+                }
+            </div>
+        }
+        else
+        {
+            <div style="max-height: 60vh; overflow-y: auto; padding: 2px;">
+                <MudGrid Spacing="2">
+                    @foreach (var p in ProdutosFiltrados.Take(60))
+                    {
+                        var saldo = _estoques.GetValueOrDefault(p.Id, 0m);
+                        <MudItem xs="12" sm="6" md="4" lg="3">
+                            <MudCard Elevation="2"
+                                     Style="cursor: pointer; height: 100%; display: flex; flex-direction: column; transition: transform .12s ease;"
+                                     Class="hover-elevate"
+                                     @onclick="@(() => Selecionar(p))">
+                                <div class="d-flex align-center justify-center pa-2"
+                                     style="height: 120px; background: var(--mud-palette-background-grey); border-bottom: 1px solid var(--mud-palette-divider);">
+                                    @if (!string.IsNullOrWhiteSpace(p.ImagemUrl))
+                                    {
+                                        <MudImage Src="@p.ImagemUrl" Alt="@p.Nome" ObjectFit="ObjectFit.Contain" Style="max-height: 104px; max-width: 100%;" />
+                                    }
+                                    else
+                                    {
+                                        <MudIcon Icon="@Icons.Material.Outlined.Inventory2" Size="Size.Large" Color="Color.Default" Style="opacity: 0.45;" />
+                                    }
+                                </div>
+                                <MudCardContent Class="pa-3" Style="flex: 1;">
+                                    <div class="d-flex justify-space-between align-center mb-1">
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                            @(string.IsNullOrWhiteSpace(p.Codigo) ? $"#{p.Id}" : p.Codigo)
+                                        </MudText>
+                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@(saldo > 0 ? Color.Success : Color.Warning)" Class="ma-0 pa-1">
+                                            Est: @saldo.ToString("N0")
+                                        </MudChip>
+                                    </div>
+                                    <MudText Typo="Typo.body2" Class="font-weight-bold" Style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 40px;">
+                                        @p.Nome
+                                    </MudText>
+                                    @if (!string.IsNullOrWhiteSpace(p.CodigoBarras))
+                                    {
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary">EAN: @p.CodigoBarras</MudText>
+                                    }
+                                    <MudText Typo="Typo.subtitle1" Color="Color.Primary" Class="font-weight-bold mt-2">
+                                        @p.PrecoVenda.ToString("C2")
+                                    </MudText>
+                                </MudCardContent>
+                            </MudCard>
+                        </MudItem>
+                    }
+                </MudGrid>
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancelar">Fechar</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = null!;
+    [Parameter] public int? DepositoId { get; set; }
+
+    private bool _carregando = true;
+    private bool _modoLista = true;
+    private string? _busca;
+    private int? _categoriaId;
+
+    private List<Produto> _produtos = new();
+    private List<Categoria> _categorias = new();
+    private Dictionary<int, decimal> _estoques = new();
+
+    private IEnumerable<Produto> ProdutosFiltrados
+    {
+        get
+        {
+            IEnumerable<Produto> query = _produtos;
+            if (_categoriaId.HasValue)
+                query = query.Where(p => p.CategoriaId == _categoriaId.Value);
+
+            if (!string.IsNullOrWhiteSpace(_busca))
+            {
+                var t = _busca.Trim();
+                query = query.Where(p =>
+                    p.Nome.Contains(t, StringComparison.OrdinalIgnoreCase) ||
+                    (!string.IsNullOrWhiteSpace(p.Codigo) && p.Codigo.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(p.CodigoBarras) && p.CodigoBarras.Contains(t, StringComparison.OrdinalIgnoreCase)));
+            }
+            return query;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _carregando = true;
+            _produtos = await Context.Produtos.AsNoTracking().Where(p => p.Ativo).OrderBy(p => p.Nome).ToListAsync();
+            _categorias = await Context.Categorias.AsNoTracking().Where(c => c.Ativo).OrderBy(c => c.Nome).ToListAsync();
+
+            var estoqueQuery = Context.EstoqueProdutos.AsNoTracking().Where(e => e.Ativo);
+            if (DepositoId.HasValue)
+                estoqueQuery = estoqueQuery.Where(e => e.DepositoId == DepositoId.Value);
+
+            _estoques = await estoqueQuery
+                .GroupBy(e => e.ProdutoId)
+                .Select(g => new { ProdutoId = g.Key, Total = g.Sum(x => x.Quantidade) })
+                .ToDictionaryAsync(x => x.ProdutoId, x => x.Total);
+        }
+        finally
+        {
+            _carregando = false;
+        }
+    }
+
+    private void Selecionar(Produto produto) => MudDialog.Close(DialogResult.Ok(produto));
+    private void Cancelar() => MudDialog.Cancel();
+}

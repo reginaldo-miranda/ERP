@@ -1,8 +1,11 @@
 @page "/integracoes/oauth/callback"
+@attribute [AllowAnonymous]
 @using ERP.Application.Common.Interfaces
 @using ERP.Application.Marketplaces
+@using Microsoft.AspNetCore.Components.Authorization
 @inject IMarketplaceIntegracaoService MarketplaceService
 @inject ICurrentEmpresaService CurrentEmpresaService
+@inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 @inject ISnackbar Snackbar
@@ -46,6 +49,9 @@
 
         try
         {
+            if (CurrentEmpresaService.EmpresaId == null)
+                await AuthStateProvider.GetAuthenticationStateAsync();
+
             var empresaId = CurrentEmpresaService.EmpresaId
                 ?? throw new InvalidOperationException("Nenhuma empresa ativa encontrada.");
 

@@ -3,6 +3,15 @@
 @code {
     protected override void OnInitialized()
     {
-        Nav.NavigateTo("/login");
+        var relative = Nav.ToBaseRelativePath(Nav.Uri);
+        if (string.IsNullOrWhiteSpace(relative) || relative.StartsWith("login", StringComparison.OrdinalIgnoreCase))
+        {
+            Nav.NavigateTo("/login");
+        }
+        else
+        {
+            var returnUrl = "/" + relative.TrimStart('/');
+            Nav.NavigateTo($"/login?ReturnUrl={Uri.EscapeDataString(returnUrl)}");
+        }
     }
 }

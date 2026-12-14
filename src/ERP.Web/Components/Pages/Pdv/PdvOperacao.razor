@@ -1,5 +1,7 @@
 @page "/pdv"
 @using ERP.Web.Components.Layout
+@using ERP.Web.Components.Shared
+@using ERP.Web.Services
 @layout PdvLayout
 
 @using ERP.Application.Comissoes.DTOs
@@ -19,6 +21,7 @@
 @inject ISnackbar Snackbar
 @inject NavigationManager Navigation
 @inject AuthenticationStateProvider AuthStateProvider
+@inject CustomAuthStateProvider CustomAuthState
 @inject IApplicationDbContext DbContext
 @inject ICurrentEmpresaService CurrentEmpresaService
 
@@ -88,17 +91,28 @@
                 Pré-Venda
             </MudButton>
 
-            <MudButton Variant="Variant.Text" Color="Color.Default" Size="Size.Small"
-                       StartIcon="@Icons.Material.Filled.Settings"
+            @if (!CustomAuthState.EhSomentePdv)
+            {
+                <MudButton Variant="Variant.Text" Color="Color.Default" Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Settings"
                            OnClick="@(() => Navigation.NavigateTo("/pdv/terminais"))">
-                Terminais
-            </MudButton>
+                    Terminais
+                </MudButton>
 
-            <MudButton Variant="Variant.Filled" Color="Color.Dark" Size="Size.Small"
-                       StartIcon="@Icons.Material.Filled.ExitToApp"
-                       OnClick="@(() => Navigation.NavigateTo("/"))">
-                Voltar
-            </MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Dark" Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.ExitToApp"
+                           OnClick="@(() => Navigation.NavigateTo("/"))">
+                    Voltar
+                </MudButton>
+            }
+            else
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Error" Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Logout"
+                           OnClick="SairPdv">
+                    Sair
+                </MudButton>
+            }
         </div>
     </MudPaper>
 
@@ -120,7 +134,7 @@
         <!-- Main Split View -->
         <MudGrid Class="flex-grow-1 ma-0 pa-2" Style="overflow: hidden; height: calc(100vh - 56px);" Spacing="2">
             <!-- Left: Search + Product Catalog -->
-            <MudItem xs="12" md="4" lg="4" Class="d-flex flex-column" Style="height: 100%; overflow: hidden;">
+            <MudItem xs="12" md="6" lg="6" Class="d-flex flex-column" Style="height: 100%; overflow: hidden;">
                 <MudPaper Elevation="1" Class="pa-2 mb-2 d-flex align-center gap-1">
                     <MudTextField @bind-Value="_buscaProduto"
                                   Placeholder="Buscar produto por nome, código ou bipar código de barras (Enter)..."
@@ -151,6 +165,7 @@
                         <div class="d-flex flex-column gap-1">
                             @foreach (var p in _produtos)
                             {
+                                <div style="display: contents;" @oncontextmenu="@(() => AbrirDetalhesProdutoAsync(p.Id, p))" @oncontextmenu:preventDefault="true">
                                 <MudPaper Elevation="1" Outlined="true"
                                           Class="pa-1 px-2 d-flex align-center justify-space-between gap-2 cursor-pointer"
                                           @onclick="@(() => AdicionarProdutoAoCarrinho(p))">
@@ -170,11 +185,18 @@
                                             <MudText Typo="Typo.caption" Color="Color.Secondary">@p.Codigo @(string.IsNullOrWhiteSpace(p.UnidadeSigla) ? "" : $"• {p.UnidadeSigla}")</MudText>
                                         </div>
                                     </div>
-                                    <div class="d-flex align-center gap-2" style="flex-shrink: 0;">
+                                    <div class="d-flex align-center gap-1" style="flex-shrink: 0;">
+                                        <MudTooltip Text="Detalhes do produto (ou clique direito)">
+                                            <span @onclick:stopPropagation="true">
+                                                <MudIconButton Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Color="Color.Default"
+                                                               OnClick="@(() => AbrirDetalhesProdutoAsync(p.Id, p))" />
+                                            </span>
+                                        </MudTooltip>
                                         <MudText Typo="Typo.subtitle2" Color="Color.Primary" Class="fw-bold">@p.PrecoVenda.ToString("C2")</MudText>
                                         <MudIcon Icon="@Icons.Material.Filled.AddCircleOutline" Color="Color.Success" Size="Size.Small" />
                                     </div>
                                 </MudPaper>
+                                </div>
                             }
                         </div>
                     }
@@ -183,9 +205,17 @@
                         <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); gap: 8px;">
                             @foreach (var p in _produtos)
                             {
+                                <div style="display: contents;" @oncontextmenu="@(() => AbrirDetalhesProdutoAsync(p.Id, p))" @oncontextmenu:preventDefault="true">
                                 <MudCard Elevation="2" Class="cursor-pointer d-flex flex-column"
-                                         Style="transition: transform 0.1s ease;"
+                                         Style="transition: transform 0.1s ease; position: relative;"
                                          @onclick="@(() => AdicionarProdutoAoCarrinho(p))">
+                                    <span @onclick:stopPropagation="true" style="position: absolute; top: 2px; right: 2px; z-index: 2;">
+                                        <MudTooltip Text="Detalhes do produto">
+                                            <MudIconButton Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Color="Color.Default"
+                                                           Style="background: rgba(255,255,255,0.85); padding: 2px;"
+                                                           OnClick="@(() => AbrirDetalhesProdutoAsync(p.Id, p))" />
+                                        </MudTooltip>
+                                    </span>
                                     @if (!string.IsNullOrWhiteSpace(p.ImagemUrl))
                                     {
                                         <div class="d-flex align-center justify-center" style="height: 90px; background-color: #ffffff; overflow: hidden;">
@@ -212,6 +242,7 @@
                                         </div>
                                     </MudCardContent>
                                 </MudCard>
+                                </div>
                             }
                         </div>
                     }
@@ -219,7 +250,7 @@
             </MudItem>
 
             <!-- Right: Cart & Checkout -->
-            <MudItem xs="12" md="8" lg="8" Class="d-flex flex-column" Style="height: 100%; overflow: hidden;">
+            <MudItem xs="12" md="6" lg="6" Class="d-flex flex-column" Style="height: 100%; overflow: hidden;">
                 <MudPaper Elevation="3" Class="d-flex flex-column pa-3" Style="height: 100%; overflow: hidden;">
                     <div class="d-flex align-center justify-space-between mb-2">
                         <div class="d-flex align-center gap-2">
@@ -243,7 +274,7 @@
                                        Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
                                 @foreach (var c in _clientes)
                                 {
-                                    <MudSelectItem T="int?" Value="@c.Id">@c.Nome</MudSelectItem>
+                                    <MudSelectItem T="int?" Value="@((int?)c.Id)">@c.Nome</MudSelectItem>
                                 }
                             </MudSelect>
                         </MudItem>
@@ -252,7 +283,7 @@
                                        Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
                                 @foreach (var v in _vendedores)
                                 {
-                                    <MudSelectItem T="int?" Value="@v.Id">@v.Nome</MudSelectItem>
+                                    <MudSelectItem T="int?" Value="@((int?)v.Id)">@v.Nome</MudSelectItem>
                                 }
                             </MudSelect>
                         </MudItem>
@@ -275,6 +306,7 @@
                         {
                             @foreach (var item in _itens)
                             {
+                                <div style="display: contents;" @oncontextmenu="@(() => AbrirDetalhesProdutoAsync(item.ProdutoId, null))" @oncontextmenu:preventDefault="true">
                                 <MudPaper Elevation="0" Outlined="true" Class="pa-2 mb-2 d-flex align-center justify-space-between gap-2">
                                     <div style="min-width: 0; flex: 1;">
                                         <MudText Typo="Typo.body2" Class="fw-bold text-truncate">@item.NomeProduto</MudText>
@@ -299,9 +331,15 @@
                                         </MudText>
                                     </div>
 
+                                    <MudTooltip Text="Detalhes do produto">
+                                        <MudIconButton Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Color="Color.Default"
+                                                       OnClick="@(() => AbrirDetalhesProdutoAsync(item.ProdutoId, null))" />
+                                    </MudTooltip>
+
                                     <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Size="Size.Small" Color="Color.Error"
                                                    OnClick="@(() => RemoverItem(item))" />
                                 </MudPaper>
+                                </div>
                             }
                         }
                     </div>
@@ -314,12 +352,31 @@
                             <MudText Typo="Typo.body2" Color="Color.Secondary">Subtotal (@_itens.Sum(i => i.Quantidade).ToString("0.##") itens):</MudText>
                             <MudText Typo="Typo.body2">@ValorBruto.ToString("C2")</MudText>
                         </div>
-                        <div class="d-flex align-center justify-space-between">
-                            <MudText Typo="Typo.body2" Color="Color.Secondary">Desconto (R$):</MudText>
-                            <MudNumericField T="decimal" @bind-Value="_valorDesconto" Min="0" Max="@ValorBruto"
-                                             Format="N2" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                             Style="max-width: 120px;" />
+                        <div class="d-flex align-center justify-space-between gap-2">
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">Desconto:</MudText>
+                            <div class="d-flex align-center gap-1">
+                                <MudButtonGroup Size="Size.Small" Variant="Variant.Outlined" OverrideStyles="false">
+                                    <MudButton Variant="@(!_descontoPercentual ? Variant.Filled : Variant.Outlined)"
+                                               Color="@(!_descontoPercentual ? Color.Primary : Color.Default)"
+                                               OnClick="@(() => DefinirTipoDesconto(false))"
+                                               Style="min-width: 36px; padding: 2px 8px;">R$</MudButton>
+                                    <MudButton Variant="@(_descontoPercentual ? Variant.Filled : Variant.Outlined)"
+                                               Color="@(_descontoPercentual ? Color.Primary : Color.Default)"
+                                               OnClick="@(() => DefinirTipoDesconto(true))"
+                                               Style="min-width: 36px; padding: 2px 8px;">%</MudButton>
+                                </MudButtonGroup>
+                                <MudNumericField T="decimal" @bind-Value="_descontoInformado" Min="0"
+                                                 Max="@(_descontoPercentual ? 100m : ValorBruto)"
+                                                 Format="N2" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                 Style="max-width: 110px;" />
+                            </div>
                         </div>
+                        @if (_descontoPercentual && _valorDesconto > 0)
+                        {
+                            <div class="d-flex justify-end">
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">Desconto aplicado: -@_valorDesconto.ToString("C2")</MudText>
+                            </div>
+                        }
                         <div class="d-flex justify-space-between align-center mt-1">
                             <MudText Typo="Typo.h6" Class="fw-bold">TOTAL:</MudText>
                             <MudText Typo="Typo.h5" Color="Color.Primary" Class="fw-bold">@ValorTotal.ToString("C2")</MudText>
@@ -354,7 +411,13 @@
 @code {
     private bool _carregando = true;
     private bool _processando = false;
-    private bool _modoLista = false;
+
+    private async Task SairPdv()
+    {
+        await CustomAuthState.LogoutAsync();
+        Navigation.NavigateTo("/login");
+    }
+    private bool _modoLista = true;
 
     private List<TerminalPdvDto> _terminais = new();
     private int? _terminalSelecionadoId;
@@ -370,7 +433,11 @@
     private string? _preVendaNumero;
     private int? _clienteId;
     private int? _vendedorId;
-    private decimal _valorDesconto;
+    private bool _descontoPercentual;
+    private decimal _descontoInformado;
+    private decimal _valorDesconto => _descontoPercentual
+        ? Math.Round(ValorBruto * Math.Clamp(_descontoInformado, 0m, 100m) / 100m, 2)
+        : Math.Min(ValorBruto, Math.Max(0m, Math.Round(_descontoInformado, 2)));
     private string? _observacoes;
     private string _operadorAtual = "Operador";
 
@@ -490,13 +557,24 @@
 
     private void RemoverItem(VendaPdvItemInputDto item) => _itens.Remove(item);
 
+    private void DefinirTipoDesconto(bool percentual)
+    {
+        if (_descontoPercentual == percentual) return;
+        decimal valorAtual = _valorDesconto;
+        _descontoPercentual = percentual;
+        _descontoInformado = percentual
+            ? (ValorBruto > 0 ? Math.Round(valorAtual / ValorBruto * 100m, 2) : 0m)
+            : valorAtual;
+    }
+
     private void LimparCarrinho()
     {
         _preVendaId = null;
         _preVendaNumero = null;
         _clienteId = null;
         _vendedorId = null;
-        _valorDesconto = 0;
+        _descontoPercentual = false;
+        _descontoInformado = 0;
         _observacoes = null;
         _itens.Clear();
     }
@@ -533,7 +611,8 @@
             _preVendaNumero = preVenda.Numero;
             _clienteId = preVenda.ClienteId;
             _vendedorId = preVenda.VendedorId;
-            _valorDesconto = preVenda.ValorDesconto;
+            _descontoPercentual = false;
+            _descontoInformado = preVenda.ValorDesconto;
             _observacoes = preVenda.Observacoes;
             _itens = preVenda.Itens.Select(i => new VendaPdvItemInputDto
             {
@@ -654,6 +733,23 @@
         finally
         {
             _processando = false;
+        }
+    }
+
+    private async Task AbrirDetalhesProdutoAsync(int produtoId, ProdutoPdvDto? produtoParaAdicionar)
+    {
+        var parameters = new DialogParameters<ProdutoDetalhesDialog>
+        {
+            { x => x.ProdutoId, produtoId },
+            { x => x.MostrarCusto, false },
+            { x => x.MostrarBotaoAdicionar, produtoParaAdicionar != null }
+        };
+        var dialog = await DialogService.ShowAsync<ProdutoDetalhesDialog>("Detalhes do Produto", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true });
+        var result = await dialog.Result;
+        if (result is { Canceled: false } && produtoParaAdicionar != null)
+        {
+            AdicionarProdutoAoCarrinho(produtoParaAdicionar);
         }
     }
 

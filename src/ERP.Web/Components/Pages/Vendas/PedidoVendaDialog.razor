@@ -2,14 +2,17 @@
 @using ERP.Application.Vendas.Common
 @using ERP.Application.Vendas.DTOs
 @using ERP.Domain.Core.Entities.Cadastros
+@using ERP.Domain.Core.Entities.Comissoes
 @using ERP.Domain.Core.Entities.Estoque
 @using ERP.Domain.Core.Entities.Financeiro
 @using ERP.Domain.Core.Enums
+@using ERP.Web.Components.Shared
 @using Microsoft.EntityFrameworkCore
 @inject IApplicationDbContext Context
+@inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
-<MudDialog MaxWidth="MaxWidth.Large" FullWidth="true">
+<MudDialog MaxWidth="MaxWidth.ExtraLarge" FullWidth="true">
     <TitleContent>
         <div class="d-flex align-center">
             <MudIcon Icon="@(PedidoVendaId.HasValue ? Icons.Material.Filled.Edit : Icons.Material.Filled.AddShoppingCart)" Color="Color.Primary" Class="mr-2" />
@@ -25,172 +28,262 @@
         }
         else
         {
-            <MudGrid>
-                <!-- Dados Principais -->
-                <MudItem xs="12" sm="6">
-                    <MudSelect T="int" Label="Cliente *" @bind-Value="_clienteId" Required="true" Dense="true" Variant="Variant.Outlined">
-                        <MudSelectItem Value="0" Disabled="true">Selecione um cliente...</MudSelectItem>
-                        @foreach (var c in _clientes)
-                        {
-                            <MudSelectItem Value="@c.Id">@c.Nome @(string.IsNullOrWhiteSpace(c.CpfCnpj) ? "" : $"({c.CpfCnpj})")</MudSelectItem>
-                        }
-                    </MudSelect>
-                </MudItem>
+            <!-- Bloco 1: Cabeçalho Compacto -->
+            <MudPaper Outlined="true" Class="pa-4 mb-4">
+                <MudText Typo="Typo.subtitle2" Color="Color.Primary" Class="font-weight-bold mb-3">
+                    <MudIcon Icon="@Icons.Material.Filled.PersonOutline" Size="Size.Small" Class="mr-1" />
+                    Dados do Pedido
+                </MudText>
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" md="5">
+                        <MudAutocomplete T="Cliente"
+                                         Label="Cliente *"
+                                         Value="@_clienteSelecionado"
+                                         ValueChanged="OnClienteSelecionado"
+                                         SearchFunc="BuscarClientesAsync"
+                                         ToStringFunc="@(c => c == null ? string.Empty : $"{c.Nome}{(string.IsNullOrWhiteSpace(c.CpfCnpj) ? "" : $" ({c.CpfCnpj})")}")"
+                                         Placeholder="Pesquisar cliente por nome ou CPF/CNPJ..."
+                                         Variant="Variant.Outlined"
+                                         Dense="true"
+                                         Margin="Margin.Dense"
+                                         Clearable="true"
+                                         ResetValueOnEmptyText="true"
+                                         CoerceText="true"
+                                         MaxItems="30"
+                                         AdornmentIcon="@Icons.Material.Filled.Search" />
+                    </MudItem>
 
-                <MudItem xs="12" sm="3">
-                    <MudDatePicker Label="Data do Pedido *" @bind-Date="_dataPedido" Editable="true" DateFormat="dd/MM/yyyy" Dense="true" Variant="Variant.Outlined" />
-                </MudItem>
+                    <MudItem xs="12" md="3">
+                        <MudAutocomplete T="Vendedor"
+                                         Label="Vendedor / Atendente"
+                                         Value="@_vendedorSelecionado"
+                                         ValueChanged="OnVendedorSelecionado"
+                                         SearchFunc="BuscarVendedoresAsync"
+                                         ToStringFunc="@(v => v == null ? string.Empty : v.Nome)"
+                                         Placeholder="Pesquisar vendedor..."
+                                         Variant="Variant.Outlined"
+                                         Dense="true"
+                                         Margin="Margin.Dense"
+                                         Clearable="true"
+                                         ResetValueOnEmptyText="true"
+                                         CoerceText="true"
+                                         MaxItems="30"
+                                         AdornmentIcon="@Icons.Material.Filled.Badge" />
+                    </MudItem>
 
-                <MudItem xs="12" sm="3">
-                    <MudSelect T="int?" Label="Depósito de Saída *" @bind-Value="_depositoId" Dense="true" Variant="Variant.Outlined" HelperText="Depósito onde o estoque será baixado">
-                        <MudSelectItem T="int?" Value="@((int?)null)" Disabled="true">Selecione o depósito...</MudSelectItem>
-                        @foreach (var d in _depositos)
-                        {
-                            <MudSelectItem T="int?" Value="@((int?)d.Id)">@d.Nome @(d.Padrao ? "(Padrão)" : "")</MudSelectItem>
-                        }
-                    </MudSelect>
-                </MudItem>
+                    <MudItem xs="12" sm="6" md="2">
+                        <MudDatePicker Label="Data do Pedido *" @bind-Date="_dataPedido" Editable="true" DateFormat="dd/MM/yyyy" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined" />
+                    </MudItem>
 
-                <MudItem xs="12" sm="4">
-                    <MudTextField @bind-Value="_vendedorNome" Label="Vendedor / Atendente" Dense="true" Variant="Variant.Outlined" Placeholder="Nome do responsável" />
-                </MudItem>
+                    <MudItem xs="12" sm="6" md="2">
+                        <MudSelect T="int?" Label="Depósito *" @bind-Value="_depositoId" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined">
+                            <MudSelectItem T="int?" Value="@((int?)null)" Disabled="true">Selecione...</MudSelectItem>
+                            @foreach (var d in _depositos)
+                            {
+                                <MudSelectItem T="int?" Value="@((int?)d.Id)">@d.Nome @(d.Padrao ? "(Padrão)" : "")</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                </MudGrid>
+            </MudPaper>
 
-                <MudItem xs="12" sm="4">
-                    <MudSelect T="int?" Label="Forma de Pagamento" @bind-Value="_formaPagamentoId" Dense="true" Variant="Variant.Outlined">
-                        <MudSelectItem T="int?" Value="@((int?)null)">A Combinar</MudSelectItem>
-                        @foreach (var fp in _formasPagamento)
-                        {
-                            <MudSelectItem T="int?" Value="@((int?)fp.Id)">@fp.Nome</MudSelectItem>
-                        }
-                    </MudSelect>
-                </MudItem>
-
-                <MudItem xs="12" sm="4">
-                    <div class="d-flex align-center gap-2">
-                        <MudNumericField T="int" Label="Parcelas" @bind-Value="_numeroParcelas" Min="1" Max="60" Dense="true" Variant="Variant.Outlined" Style="width: 80px;" />
-                        <MudNumericField T="int" Label="Intervalo (dias)" @bind-Value="_intervaloDias" Min="1" Max="365" Dense="true" Variant="Variant.Outlined" Style="width: 110px;" />
-                        <MudNumericField T="int" Label="1º Venc. (+dias)" @bind-Value="_diasPrimeiroVencimento" Min="0" Max="365" Dense="true" Variant="Variant.Outlined" Style="width: 110px;" HelperText="0 = Hoje" />
-                    </div>
-                </MudItem>
-
-                <MudItem xs="12" sm="6">
-                    <MudTextField @bind-Value="_observacao" Label="Observações e Instruções de Entrega" Lines="2" Variant="Variant.Outlined" Placeholder="Instruções para expedição ou faturamento..." />
-                </MudItem>
-
-                <MudItem xs="12" sm="3">
-                    <MudSelect T="TipoDescontoVenda" Label="Tipo Desconto Geral" @bind-Value="_descontoTipo" Dense="true" Variant="Variant.Outlined" SelectedValuesChanged="RecalcularTotais">
-                        <MudSelectItem Value="TipoDescontoVenda.Valor">Valor (R$)</MudSelectItem>
-                        <MudSelectItem Value="TipoDescontoVenda.Percentual">Percentual (%)</MudSelectItem>
-                    </MudSelect>
-                </MudItem>
-
-                <MudItem xs="12" sm="3">
-                    <MudNumericField T="decimal" Label="Desconto Geral" @bind-Value="_descontoGeral" Format="N2" Min="0" Max="1000000" Dense="true" Variant="Variant.Outlined" TextChanged="RecalcularTotais" />
-                </MudItem>
-
-                <!-- Seção de Itens -->
-                <MudItem xs="12">
-                    <div class="d-flex justify-space-between align-center mt-3 mb-2">
-                        <MudText Typo="Typo.subtitle1" Class="font-weight-bold">
-                            <MudIcon Icon="@Icons.Material.Filled.ShoppingCartCheckout" Size="Size.Small" Class="mr-1" />
-                            Produtos e Serviços do Pedido (@_itens.Count)
-                        </MudText>
-                        <MudButton Variant="Variant.Filled" Color="Color.Secondary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="AdicionarItem">
-                            Adicionar Item
+            <!-- Bloco 2: Itens com Catálogo Visual -->
+            <MudPaper Outlined="true" Class="pa-4 mb-4">
+                <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-3">
+                    <MudText Typo="Typo.subtitle2" Color="Color.Primary" Class="font-weight-bold">
+                        <MudIcon Icon="@Icons.Material.Filled.ShoppingCartCheckout" Size="Size.Small" Class="mr-1" />
+                        Produtos e Serviços (@_itens.Count)
+                    </MudText>
+                    <div class="d-flex flex-wrap align-center gap-2" style="flex: 1; max-width: 720px; justify-content: flex-end;">
+                        <div style="min-width: 260px; flex: 1;">
+                            <MudAutocomplete T="Produto"
+                                             @ref="_buscaRapidaRef"
+                                             Value="@((Produto?)null)"
+                                             ValueChanged="AdicionarProdutoRapido"
+                                             SearchFunc="BuscarProdutosAsync"
+                                             ToStringFunc="@(p => p == null ? string.Empty : $"{(string.IsNullOrWhiteSpace(p.Codigo) ? "" : $"[{p.Codigo}] ")}{p.Nome} ({p.PrecoVenda:C2})")"
+                                             Placeholder="Busca rápida por nome, código ou EAN..."
+                                             Variant="Variant.Outlined"
+                                             Dense="true"
+                                             Margin="Margin.Dense"
+                                             ResetValueOnEmptyText="true"
+                                             CoerceText="true"
+                                             MaxItems="25"
+                                             AdornmentIcon="@Icons.Material.Filled.QrCodeScanner" />
+                        </div>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.PhotoLibrary" OnClick="AbrirCatalogoProdutosAsync">
+                            Catálogo com Fotos
+                        </MudButton>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Secondary" Size="Size.Small" StartIcon="@Icons.Material.Filled.MiscellaneousServices" OnClick="AdicionarServico">
+                            + Serviço
                         </MudButton>
                     </div>
+                </div>
 
-                    <MudTable Items="@_itens" Dense="true" Hover="true" Bordered="true" Elevation="0">
-                        <HeaderContent>
-                            <MudTh Style="width: 110px;">Tipo</MudTh>
-                            <MudTh>Item / Descrição</MudTh>
-                            <MudTh Style="width: 100px;" class="text-right">Qtd</MudTh>
-                            <MudTh Style="width: 120px;" class="text-right">Preço Unit.</MudTh>
-                            <MudTh Style="width: 110px;">Desc. Tipo</MudTh>
-                            <MudTh Style="width: 100px;" class="text-right">Desc.</MudTh>
-                            <MudTh Style="width: 120px;" class="text-right">Subtotal</MudTh>
-                            <MudTh Style="width: 50px;" class="text-center"></MudTh>
-                        </HeaderContent>
-                        <RowTemplate>
-                            <MudTd>
-                                <MudSelect T="TipoItemVenda" Value="@context.TipoItem" ValueChanged="@((TipoItemVenda v) => OnTipoItemChanged(context, v))" Dense="true" Margin="Margin.Dense">
-                                    <MudSelectItem Value="TipoItemVenda.Produto">Produto</MudSelectItem>
-                                    <MudSelectItem Value="TipoItemVenda.Servico">Serviço</MudSelectItem>
-                                </MudSelect>
-                            </MudTd>
-                            <MudTd>
-                                @if (context.TipoItem == TipoItemVenda.Produto)
-                                {
-                                    <MudSelect T="int?" Value="@context.ProdutoId" ValueChanged="@((int? id) => OnProdutoChanged(context, id))" Dense="true" Margin="Margin.Dense">
-                                        <MudSelectItem T="int?" Value="@((int?)null)" Disabled="true">Selecione o produto...</MudSelectItem>
-                                        @foreach (var p in _produtos)
-                                        {
-                                            <MudSelectItem T="int?" Value="@((int?)p.Id)">@p.Nome (@p.PrecoVenda.ToString("C2"))</MudSelectItem>
-                                        }
-                                    </MudSelect>
-                                }
-                                else
-                                {
-                                    <MudSelect T="int?" Value="@context.ServicoId" ValueChanged="@((int? id) => OnServicoChanged(context, id))" Dense="true" Margin="Margin.Dense">
-                                        <MudSelectItem T="int?" Value="@((int?)null)" Disabled="true">Selecione o serviço...</MudSelectItem>
-                                        @foreach (var s in _servicos)
-                                        {
-                                            <MudSelectItem T="int?" Value="@((int?)s.Id)">@s.Nome (@s.PrecoBase.ToString("C2"))</MudSelectItem>
-                                        }
-                                    </MudSelect>
-                                }
-                            </MudTd>
-                            <MudTd>
-                                <MudNumericField T="decimal" @bind-Value="context.Quantidade" Min="0.01m" Format="N2" Dense="true" Margin="Margin.Dense" TextChanged="@(() => OnItemValueChanged(context))" Class="text-right" />
-                            </MudTd>
-                            <MudTd>
-                                <MudNumericField T="decimal" @bind-Value="context.PrecoUnitario" Min="0" Format="N2" Dense="true" Margin="Margin.Dense" TextChanged="@(() => OnItemValueChanged(context))" Class="text-right" />
-                            </MudTd>
-                            <MudTd>
-                                <MudSelect T="TipoDescontoVenda" @bind-Value="context.DescontoTipo" Dense="true" Margin="Margin.Dense" SelectedValuesChanged="@(() => OnItemValueChanged(context))">
-                                    <MudSelectItem Value="TipoDescontoVenda.Valor">R$</MudSelectItem>
-                                    <MudSelectItem Value="TipoDescontoVenda.Percentual">%</MudSelectItem>
-                                </MudSelect>
-                            </MudTd>
-                            <MudTd>
-                                <MudNumericField T="decimal" @bind-Value="context.Desconto" Min="0" Format="N2" Dense="true" Margin="Margin.Dense" TextChanged="@(() => OnItemValueChanged(context))" Class="text-right" />
-                            </MudTd>
-                            <MudTd Class="text-right font-weight-bold">
-                                @context.SubTotal.ToString("C2")
-                            </MudTd>
-                            <MudTd Class="text-center">
-                                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(() => RemoverItem(context))" />
-                            </MudTd>
-                        </RowTemplate>
-                    </MudTable>
-                </MudItem>
-
-                <!-- Resumo dos Totais -->
-                <MudItem xs="12">
-                    <MudCard Elevation="1" Class="pa-4 mt-2" Style="background: var(--mud-palette-background-grey);">
-                        <MudGrid Justify="Justify.FlexEnd">
-                            <MudItem xs="12" sm="6" md="4">
-                                <div class="d-flex justify-space-between mb-1">
-                                    <MudText Typo="Typo.body2">Total Bruto dos Itens:</MudText>
-                                    <MudText Typo="Typo.body2" Class="font-weight-bold">@_valorBruto.ToString("C2")</MudText>
-                                </div>
-                                <div class="d-flex justify-space-between mb-1 text-danger">
-                                    <MudText Typo="Typo.body2" Color="Color.Error">Desconto Geral:</MudText>
-                                    <MudText Typo="Typo.body2" Color="Color.Error" Class="font-weight-bold">- @_valorDescontoGeral.ToString("C2")</MudText>
-                                </div>
-                                <MudDivider Class="my-2" />
-                                <div class="d-flex justify-space-between align-center">
-                                    <MudText Typo="Typo.h6" Class="font-weight-bold">TOTAL DO PEDIDO:</MudText>
-                                    <MudText Typo="Typo.h5" Color="Color.Primary" Class="font-weight-bold">@_valorTotal.ToString("C2")</MudText>
-                                </div>
-                                @if (_numeroParcelas > 1 && _valorTotal > 0)
-                                {
-                                    <div class="text-right mt-1" style="font-size: 0.8rem; color: var(--mud-palette-text-secondary);">
-                                        @_numeroParcelas x de aprox. @((_valorTotal / _numeroParcelas).ToString("C2"))
+                <MudTable Items="@_itens" Dense="true" Hover="true" Bordered="true" Elevation="0">
+                    <HeaderContent>
+                        <MudTh Style="width: 105px;">Tipo</MudTh>
+                        <MudTh>Item / Descrição</MudTh>
+                        <MudTh Style="width: 95px;" class="text-right">Qtd</MudTh>
+                        <MudTh Style="width: 115px;" class="text-right">Preço Unit.</MudTh>
+                        <MudTh Style="width: 100px;">Desc. Tipo</MudTh>
+                        <MudTh Style="width: 95px;" class="text-right">Desc.</MudTh>
+                        <MudTh Style="width: 115px;" class="text-right">Subtotal</MudTh>
+                        <MudTh Style="width: 48px;" class="text-center"></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd>
+                            <MudSelect T="TipoItemVenda" Value="@context.TipoItem" ValueChanged="@((TipoItemVenda v) => OnTipoItemChanged(context, v))" Dense="true" Margin="Margin.Dense">
+                                <MudSelectItem Value="TipoItemVenda.Produto">Produto</MudSelectItem>
+                                <MudSelectItem Value="TipoItemVenda.Servico">Serviço</MudSelectItem>
+                            </MudSelect>
+                        </MudTd>
+                        <MudTd>
+                            @if (context.TipoItem == TipoItemVenda.Produto)
+                            {
+                                var prod = GetProdutoSelecionado(context);
+                                <div class="d-flex align-center gap-2"
+                                     @oncontextmenu="@(() => AbrirDetalhesProdutoAsync(context.ProdutoId))"
+                                     @oncontextmenu:preventDefault="true">
+                                    @if (prod != null && !string.IsNullOrWhiteSpace(prod.ImagemUrl))
+                                    {
+                                        <MudImage Src="@prod.ImagemUrl" Width="34" Height="34" ObjectFit="ObjectFit.Cover" Class="rounded" />
+                                    }
+                                    else
+                                    {
+                                        <div class="d-flex align-center justify-center rounded" style="width: 34px; height: 34px; background: var(--mud-palette-background-grey); flex-shrink: 0;">
+                                            <MudIcon Icon="@Icons.Material.Outlined.Inventory2" Size="Size.Small" Style="opacity: 0.45;" />
+                                        </div>
+                                    }
+                                    <div style="flex: 1; min-width: 0;">
+                                        <MudAutocomplete T="Produto"
+                                                         Value="@prod"
+                                                         ValueChanged="@((Produto? p) => OnProdutoSelecionado(context, p))"
+                                                         SearchFunc="BuscarProdutosAsync"
+                                                         ToStringFunc="@(p => p == null ? string.Empty : $"{(string.IsNullOrWhiteSpace(p.Codigo) ? "" : $"[{p.Codigo}] ")}{p.Nome} ({p.PrecoVenda:C2})")"
+                                                         Placeholder="Buscar produto por nome ou código..."
+                                                         Dense="true"
+                                                         Margin="Margin.Dense"
+                                                         Clearable="true"
+                                                         ResetValueOnEmptyText="true"
+                                                         CoerceText="true"
+                                                         MaxItems="30" />
                                     </div>
-                                }
+                                    @if (context.ProdutoId.HasValue)
+                                    {
+                                        <MudTooltip Text="Detalhes do produto (ou clique direito)">
+                                            <MudIconButton Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Color="Color.Default"
+                                                           OnClick="@(() => AbrirDetalhesProdutoAsync(context.ProdutoId))" />
+                                        </MudTooltip>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <MudSelect T="int?" Value="@context.ServicoId" ValueChanged="@((int? id) => OnServicoChanged(context, id))" Dense="true" Margin="Margin.Dense">
+                                    <MudSelectItem T="int?" Value="@((int?)null)" Disabled="true">Selecione o serviço...</MudSelectItem>
+                                    @foreach (var s in _servicos)
+                                    {
+                                        <MudSelectItem T="int?" Value="@((int?)s.Id)">@s.Nome (@s.PrecoBase.ToString("C2"))</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            }
+                        </MudTd>
+                        <MudTd>
+                            <MudNumericField T="decimal" @bind-Value="context.Quantidade" Min="0.01m" Format="N2" Dense="true" Margin="Margin.Dense" TextChanged="@(() => OnItemValueChanged(context))" Class="text-right" />
+                        </MudTd>
+                        <MudTd>
+                            <MudNumericField T="decimal" @bind-Value="context.PrecoUnitario" Min="0" Format="N2" Dense="true" Margin="Margin.Dense" TextChanged="@(() => OnItemValueChanged(context))" Class="text-right" />
+                        </MudTd>
+                        <MudTd>
+                            <MudSelect T="TipoDescontoVenda" @bind-Value="context.DescontoTipo" Dense="true" Margin="Margin.Dense" SelectedValuesChanged="@(() => OnItemValueChanged(context))">
+                                <MudSelectItem Value="TipoDescontoVenda.Valor">R$</MudSelectItem>
+                                <MudSelectItem Value="TipoDescontoVenda.Percentual">%</MudSelectItem>
+                            </MudSelect>
+                        </MudTd>
+                        <MudTd>
+                            <MudNumericField T="decimal" @bind-Value="context.Desconto" Min="0" Format="N2" Dense="true" Margin="Margin.Dense" TextChanged="@(() => OnItemValueChanged(context))" Class="text-right" />
+                        </MudTd>
+                        <MudTd Class="text-right font-weight-bold">
+                            @context.SubTotal.ToString("C2")
+                        </MudTd>
+                        <MudTd Class="text-center">
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(() => RemoverItem(context))" />
+                        </MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-4 text-center">
+                            Nenhum item adicionado. Use a busca rápida acima ou abra o <b>Catálogo com Fotos</b>.
+                        </MudText>
+                    </NoRecordsContent>
+                </MudTable>
+            </MudPaper>
+
+            <!-- Bloco 3: Pagamento, Descontos e Totais -->
+            <MudGrid Spacing="3">
+                <MudItem xs="12" md="7">
+                    <MudPaper Outlined="true" Class="pa-4" Style="height: 100%;">
+                        <MudText Typo="Typo.subtitle2" Color="Color.Primary" Class="font-weight-bold mb-3">
+                            <MudIcon Icon="@Icons.Material.Filled.Payments" Size="Size.Small" Class="mr-1" />
+                            Pagamento e Condições
+                        </MudText>
+                        <MudGrid Spacing="2">
+                            <MudItem xs="12" sm="6">
+                                <MudSelect T="int?" Label="Forma de Pagamento" @bind-Value="_formaPagamentoId" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined">
+                                    <MudSelectItem T="int?" Value="@((int?)null)">A Combinar</MudSelectItem>
+                                    @foreach (var fp in _formasPagamento)
+                                    {
+                                        <MudSelectItem T="int?" Value="@((int?)fp.Id)">@fp.Nome</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="4" sm="2">
+                                <MudNumericField T="int" Label="Parcelas" @bind-Value="_numeroParcelas" Min="1" Max="60" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined" />
+                            </MudItem>
+                            <MudItem xs="4" sm="2">
+                                <MudNumericField T="int" Label="Intervalo" @bind-Value="_intervaloDias" Min="1" Max="365" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined" />
+                            </MudItem>
+                            <MudItem xs="4" sm="2">
+                                <MudNumericField T="int" Label="1º Venc." @bind-Value="_diasPrimeiroVencimento" Min="0" Max="365" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined" />
+                            </MudItem>
+                            <MudItem xs="12" sm="6">
+                                <MudSelect T="TipoDescontoVenda" Label="Tipo Desconto Geral" @bind-Value="_descontoTipo" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined" SelectedValuesChanged="RecalcularTotais">
+                                    <MudSelectItem Value="TipoDescontoVenda.Valor">Valor (R$)</MudSelectItem>
+                                    <MudSelectItem Value="TipoDescontoVenda.Percentual">Percentual (%)</MudSelectItem>
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="12" sm="6">
+                                <MudNumericField T="decimal" Label="Desconto Geral" @bind-Value="_descontoGeral" Format="N2" Min="0" Max="1000000" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined" TextChanged="RecalcularTotais" />
+                            </MudItem>
+                            <MudItem xs="12">
+                                <MudTextField @bind-Value="_observacao" Label="Observações e Instruções de Entrega" Lines="2" Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="Instruções para expedição ou faturamento..." />
                             </MudItem>
                         </MudGrid>
+                    </MudPaper>
+                </MudItem>
+
+                <MudItem xs="12" md="5">
+                    <MudCard Elevation="2" Class="pa-4" Style="background: var(--mud-palette-background-grey); height: 100%; display: flex; flex-direction: column; justify-content: center;">
+                        <MudText Typo="Typo.subtitle2" Color="Color.Secondary" Class="mb-2">RESUMO FINANCEIRO</MudText>
+                        <div class="d-flex justify-space-between mb-1">
+                            <MudText Typo="Typo.body2">Total Bruto dos Itens:</MudText>
+                            <MudText Typo="Typo.body2" Class="font-weight-bold">@_valorBruto.ToString("C2")</MudText>
+                        </div>
+                        <div class="d-flex justify-space-between mb-2">
+                            <MudText Typo="Typo.body2" Color="Color.Error">Desconto Geral:</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Error" Class="font-weight-bold">- @_valorDescontoGeral.ToString("C2")</MudText>
+                        </div>
+                        <MudDivider Class="my-2" />
+                        <div class="d-flex justify-space-between align-center">
+                            <MudText Typo="Typo.h6" Class="font-weight-bold">TOTAL DO PEDIDO:</MudText>
+                            <MudText Typo="Typo.h4" Color="Color.Primary" Class="font-weight-bold">@_valorTotal.ToString("C2")</MudText>
+                        </div>
+                        @if (_numeroParcelas > 1 && _valorTotal > 0)
+                        {
+                            <div class="text-right mt-2" style="font-size: 0.85rem; color: var(--mud-palette-text-secondary);">
+                                @_numeroParcelas x de aprox. @((_valorTotal / _numeroParcelas).ToString("C2"))
+                            </div>
+                        }
                     </MudCard>
                 </MudItem>
             </MudGrid>
@@ -209,10 +302,14 @@
     [Parameter] public int? PedidoVendaId { get; set; }
     [Parameter] public string? NumeroPedido { get; set; }
 
+    private MudAutocomplete<Produto>? _buscaRapidaRef;
     private bool _carregando = true;
     private int _clienteId;
+    private Cliente? _clienteSelecionado;
+    private Vendedor? _vendedorSelecionado;
     private DateTime? _dataPedido = DateTime.UtcNow.Date;
     private int? _depositoId;
+    private string? _vendedorId;
     private string? _vendedorNome;
     private int? _formaPagamentoId;
     private int _numeroParcelas = 1;
@@ -227,6 +324,7 @@
     private decimal _valorTotal = 0m;
 
     private List<Cliente> _clientes = new();
+    private List<Vendedor> _vendedores = new();
     private List<Produto> _produtos = new();
     private List<Servico> _servicos = new();
     private List<Deposito> _depositos = new();
@@ -254,6 +352,7 @@
         {
             _carregando = true;
             _clientes = await Context.Clientes.AsNoTracking().Where(c => c.Ativo).OrderBy(c => c.Nome).ToListAsync();
+            _vendedores = await Context.Vendedores.AsNoTracking().Where(v => v.Ativo).OrderBy(v => v.Nome).ToListAsync();
             _produtos = await Context.Produtos.AsNoTracking().Where(p => p.Ativo).OrderBy(p => p.Nome).ToListAsync();
             _servicos = await Context.Servicos.AsNoTracking().Where(s => s.Ativo).OrderBy(s => s.Nome).ToListAsync();
             _depositos = await Context.Depositos.AsNoTracking().Where(d => d.Ativo).OrderBy(d => d.Nome).ToListAsync();
@@ -277,9 +376,16 @@
                 if (p != null)
                 {
                     _clienteId = p.ClienteId;
+                    _clienteSelecionado = _clientes.FirstOrDefault(c => c.Id == p.ClienteId);
                     _dataPedido = p.DataPedido.ToLocalTime().Date;
                     _depositoId = p.DepositoId ?? _depositoId;
+                    _vendedorId = p.VendedorId;
                     _vendedorNome = p.VendedorNome;
+                    if (!string.IsNullOrWhiteSpace(p.VendedorId) && int.TryParse(p.VendedorId, out var vid))
+                        _vendedorSelecionado = _vendedores.FirstOrDefault(v => v.Id == vid);
+                    if (_vendedorSelecionado == null && !string.IsNullOrWhiteSpace(p.VendedorNome))
+                        _vendedorSelecionado = _vendedores.FirstOrDefault(v => v.Nome.Equals(p.VendedorNome, StringComparison.OrdinalIgnoreCase));
+
                     _formaPagamentoId = p.FormaPagamentoId;
                     _numeroParcelas = p.NumeroParcelas;
                     _intervaloDias = p.IntervaloDias;
@@ -303,10 +409,6 @@
                     }).ToList();
                 }
             }
-            else
-            {
-                AdicionarItem();
-            }
 
             RecalcularTotais();
         }
@@ -320,17 +422,87 @@
         }
     }
 
-    private void AdicionarItem()
+    private Task<IEnumerable<Cliente>> BuscarClientesAsync(string? termo, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(termo))
+            return Task.FromResult(_clientes.Take(30));
+
+        var t = termo.Trim();
+        var filtrados = _clientes.Where(c =>
+            c.Nome.Contains(t, StringComparison.OrdinalIgnoreCase) ||
+            (!string.IsNullOrWhiteSpace(c.CpfCnpj) && c.CpfCnpj.Contains(t, StringComparison.OrdinalIgnoreCase)));
+
+        return Task.FromResult(filtrados.Take(30));
+    }
+
+    private void OnClienteSelecionado(Cliente? c)
+    {
+        _clienteSelecionado = c;
+        _clienteId = c?.Id ?? 0;
+    }
+
+    private Task<IEnumerable<Vendedor>> BuscarVendedoresAsync(string? termo, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(termo))
+            return Task.FromResult(_vendedores.Take(30));
+
+        var t = termo.Trim();
+        var filtrados = _vendedores.Where(v =>
+            v.Nome.Contains(t, StringComparison.OrdinalIgnoreCase) ||
+            (!string.IsNullOrWhiteSpace(v.Cpf) && v.Cpf.Contains(t, StringComparison.OrdinalIgnoreCase)));
+
+        return Task.FromResult(filtrados.Take(30));
+    }
+
+    private void OnVendedorSelecionado(Vendedor? v)
+    {
+        _vendedorSelecionado = v;
+        _vendedorId = v?.Id.ToString();
+        _vendedorNome = v?.Nome;
+    }
+
+    private async Task AbrirCatalogoProdutosAsync()
+    {
+        var parameters = new DialogParameters<CatalogoProdutoDialog>
+        {
+            { x => x.DepositoId, _depositoId }
+        };
+        var dialog = await DialogService.ShowAsync<CatalogoProdutoDialog>("Catálogo de Produtos", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseButton = true });
+        var result = await dialog.Result;
+        if (result != null && !result.Canceled && result.Data is Produto prod)
+        {
+            InserirProdutoNaLista(prod);
+        }
+    }
+
+    private async Task AdicionarProdutoRapido(Produto? p)
+    {
+        if (p == null) return;
+        InserirProdutoNaLista(p);
+        if (_buscaRapidaRef != null)
+            await _buscaRapidaRef.ClearAsync();
+    }
+
+    private void InserirProdutoNaLista(Produto p)
+    {
+        var linhaVazia = _itens.FirstOrDefault(i => i.TipoItem == TipoItemVenda.Produto && !i.ProdutoId.HasValue);
+        if (linhaVazia != null)
+        {
+            OnProdutoSelecionado(linhaVazia, p);
+            return;
+        }
+
+        var item = new ItemEdicaoModel { TipoItem = TipoItemVenda.Produto };
+        OnProdutoSelecionado(item, p);
+        _itens.Add(item);
+        RecalcularTotais();
+    }
+
+    private void AdicionarServico()
     {
         var item = new ItemEdicaoModel();
-        if (_produtos.Any())
-        {
-            var p = _produtos.First();
-            item.ProdutoId = p.Id;
-            item.Descricao = p.Nome;
-            item.PrecoUnitario = p.PrecoVenda;
-        }
-        OnItemValueChanged(item);
+        OnTipoItemChanged(item, TipoItemVenda.Servico);
         _itens.Add(item);
         RecalcularTotais();
     }
@@ -347,13 +519,9 @@
         if (tipo == TipoItemVenda.Produto)
         {
             item.ServicoId = null;
-            if (_produtos.Any())
-            {
-                var p = _produtos.First();
-                item.ProdutoId = p.Id;
-                item.Descricao = p.Nome;
-                item.PrecoUnitario = p.PrecoVenda;
-            }
+            item.ProdutoId = null;
+            item.Descricao = string.Empty;
+            item.PrecoUnitario = 0;
         }
         else
         {
@@ -370,14 +538,35 @@
         RecalcularTotais();
     }
 
-    private void OnProdutoChanged(ItemEdicaoModel item, int? produtoId)
+    private Produto? GetProdutoSelecionado(ItemEdicaoModel item)
+        => item.ProdutoId.HasValue ? _produtos.FirstOrDefault(x => x.Id == item.ProdutoId.Value) : null;
+
+    private Task<IEnumerable<Produto>> BuscarProdutosAsync(string? termo, CancellationToken ct)
     {
-        item.ProdutoId = produtoId;
-        var p = _produtos.FirstOrDefault(x => x.Id == produtoId);
+        if (string.IsNullOrWhiteSpace(termo))
+            return Task.FromResult(_produtos.Take(30));
+
+        var t = termo.Trim();
+        var filtrados = _produtos.Where(p =>
+            p.Nome.Contains(t, StringComparison.OrdinalIgnoreCase) ||
+            (!string.IsNullOrWhiteSpace(p.Codigo) && p.Codigo.Contains(t, StringComparison.OrdinalIgnoreCase)) ||
+            (!string.IsNullOrWhiteSpace(p.CodigoBarras) && p.CodigoBarras.Contains(t, StringComparison.OrdinalIgnoreCase)));
+
+        return Task.FromResult(filtrados.Take(30));
+    }
+
+    private void OnProdutoSelecionado(ItemEdicaoModel item, Produto? p)
+    {
+        item.ProdutoId = p?.Id;
         if (p != null)
         {
             item.Descricao = p.Nome;
             item.PrecoUnitario = p.PrecoVenda;
+        }
+        else
+        {
+            item.Descricao = string.Empty;
+            item.PrecoUnitario = 0;
         }
         OnItemValueChanged(item);
         RecalcularTotais();
@@ -460,7 +649,7 @@
         var resultado = new CriarPedidoVendaDto(
             _clienteId,
             null,
-            null,
+            _vendedorId,
             _vendedorNome,
             _dataPedido ?? DateTime.UtcNow,
             _depositoId,
@@ -475,6 +664,19 @@
         );
 
         MudDialog.Close(DialogResult.Ok(resultado));
+    }
+
+    private async Task AbrirDetalhesProdutoAsync(int? produtoId)
+    {
+        if (!produtoId.HasValue) return;
+        var parameters = new DialogParameters<ProdutoDetalhesDialog>
+        {
+            { x => x.ProdutoId, produtoId.Value },
+            { x => x.MostrarCusto, true },
+            { x => x.MostrarBotaoAdicionar, false }
+        };
+        await DialogService.ShowAsync<ProdutoDetalhesDialog>("Detalhes do Produto", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true });
     }
 
     private void Cancelar() => MudDialog.Cancel();

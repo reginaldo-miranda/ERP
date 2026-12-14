@@ -61,8 +61,8 @@ else
             <!-- Menu de Perfil do Usuário -->
             <MudMenu Icon="@Icons.Material.Filled.AccountCircle" Color="Color.Inherit" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
                 <MudMenuItem Disabled="true">
-                    <MudText Typo="Typo.body2"><b>@(AuthState.Usuario?.NomeCompleto ?? "Administrador do Sistema")</b></MudText>
-                    <MudText Typo="Typo.caption" Color="Color.Secondary">@(AuthState.Usuario?.Email ?? "admin@erp.com")</MudText>
+                    <MudText Typo="Typo.body2"><b>@(AuthState.Usuario?.NomeCompleto ?? "Usuário")</b></MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">@(AuthState.Usuario?.Email ?? string.Empty)</MudText>
                     @if (AuthState.Usuario?.Papeis != null && AuthState.Usuario.Papeis.Any())
                     {
                         <div class="mt-1">
@@ -125,6 +125,14 @@ else
             TextSecondary = "#4B5563"
         }
     };
+
+    protected override void OnParametersSet()
+    {
+        if (!IsLoginPage && AuthState.EhSomentePdv)
+        {
+            Nav.NavigateTo("/pdv", replace: true);
+        }
+    }
 
     private void DrawerToggle()
     {

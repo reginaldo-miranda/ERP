@@ -201,6 +201,30 @@ public class EmitirNotaFiscalCommandHandler : IRequestHandler<EmitirNotaFiscalCo
                     OrigemMercadoria = 0
                 });
             }
+
+            // Rateia eventual desconto global da VendaPdv nos itens para que vNF e vPag batam na SEFAZ
+            decimal somaDescontosItens = itensCalculo.Sum(i => i.Desconto);
+            decimal descontoGlobalRestante = Math.Max(0m, Math.Round(vendaPdv.ValorDesconto - somaDescontosItens, 2));
+            if (descontoGlobalRestante > 0 && itensCalculo.Count > 0)
+            {
+                var bases = itensCalculo
+                    .Select(i => Math.Max(0m, Math.Round(i.Quantidade * i.ValorUnitario, 2) - i.Desconto))
+                    .ToList();
+                decimal somaBases = bases.Sum();
+                if (somaBases > 0)
+                {
+                    decimal distribuido = 0m;
+                    for (int idx = 0; idx < itensCalculo.Count; idx++)
+                    {
+                        decimal parcela = idx == itensCalculo.Count - 1
+                            ? Math.Round(descontoGlobalRestante - distribuido, 2)
+                            : Math.Round(descontoGlobalRestante * (bases[idx] / somaBases), 2);
+                        parcela = Math.Min(bases[idx], Math.Max(0m, parcela));
+                        itensCalculo[idx].Desconto = Math.Round(itensCalculo[idx].Desconto + parcela, 2);
+                        distribuido = Math.Round(distribuido + parcela, 2);
+                    }
+                }
+            }
         }
         else if (request.Itens.Any())
         {
@@ -211,9 +235,24 @@ public class EmitirNotaFiscalCommandHandler : IRequestHandler<EmitirNotaFiscalCo
             throw new InvalidOperationException("A nota fiscal deve conter ao menos um item de produto.");
         }
 
-        if (string.IsNullOrWhiteSpace(cpfCnpj))
+        string cpfCnpjDigitos = new string(cpfCnpj.Where(char.IsDigit).ToArray());
+        if (request.Modelo == ModeloDocumentoFiscal.NFe)
         {
-            cpfCnpj = request.Modelo == ModeloDocumentoFiscal.NFCe ? "00000000000" : "00000000000000";
+            bool cpfCnpjInvalido = (cpfCnpjDigitos.Length != 11 && cpfCnpjDigitos.Length != 14)
+                || cpfCnpjDigitos == "00000000000"
+                || cpfCnpjDigitos == "00000000000000";
+            if (cpfCnpjInvalido)
+            {
+                return new EmissaoFiscalResultDto
+                {
+                    Sucesso = false,
+                    Mensagem = "Para emitir NF-e (modelo 55), selecione um Cliente com CPF ou CNPJ válido."
+                };
+            }
+        }
+        else if (string.IsNullOrWhiteSpace(cpfCnpj))
+        {
+            cpfCnpj = "00000000000";
         }
 
         if (string.IsNullOrWhiteSpace(razaoSocial))

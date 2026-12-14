@@ -28,6 +28,15 @@ public class CustomAuthStateProvider : AuthenticationStateProvider
     public string EmpresaAtivaNome => _empresaAtivaNome;
     public List<EmpresaResumoDto> EmpresasDisponiveis => _usuario?.Empresas ?? new List<EmpresaResumoDto>();
 
+    public bool EhSomentePdv =>
+        _usuario != null &&
+        !_usuario.Papeis.Contains("Administrador", StringComparer.OrdinalIgnoreCase) &&
+        (
+            _usuario.Papeis.Contains("OperadorPdv", StringComparer.OrdinalIgnoreCase) ||
+            (_usuario.Permissoes.Contains("Pdv.Operar", StringComparer.OrdinalIgnoreCase) &&
+             _usuario.Permissoes.All(p => p.Equals("Pdv.Operar", StringComparison.OrdinalIgnoreCase)))
+        );
+
     public override async Task<AuthenticationState> GetAuthenticationStateAsync()
     {
         if (!_initialized)

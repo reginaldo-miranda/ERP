@@ -1,0 +1,500 @@
+@using System.Globalization
+@using ERP.Application.Fiscal.Commands
+@using ERP.Application.Vendas.Queries
+@using ERP.Domain.Core.Enums
+@using MediatR
+@inject IMediator Mediator
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<MudDialog MaxWidth="MaxWidth.Small" FullWidth="true">
+    <TitleContent>
+        <div class="d-flex align-center no-print">
+            <MudIcon Icon="@Icons.Material.Filled.Print" Color="Color.Primary" Class="mr-2" />
+            <MudText Typo="Typo.h6">
+                @(_cupom == null
+                    ? "Cupom"
+                    : _cupom.TipoOrigem == TipoOrigemCupomVenda.Orcamento
+                        ? $"Cupom Orçamento {_cupom.Numero}"
+                        : $"Cupom Pedido {_cupom.Numero}")
+            </MudText>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        @if (_cupom == null)
+        {
+            <div class="d-flex justify-center pa-6">
+                <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+            </div>
+        }
+        else
+        {
+            @if (_emitindo)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3 no-print">
+                    <div class="d-flex align-center gap-2">
+                        <MudProgressCircular Size="Size.Small" Indeterminate="true" />
+                        <span>Transmitindo @(_modeloEmProcessamento == ModeloDocumentoFiscal.NFCe ? "NFC-e" : "NF-e") para a SEFAZ, aguarde...</span>
+                    </div>
+                </MudAlert>
+            }
+            else if (!string.IsNullOrWhiteSpace(_erroEmissao))
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3 no-print" ShowCloseIcon="true" CloseIconClicked="@(() => _erroEmissao = null)">
+                    <b>Falha na emissão fiscal:</b> @_erroEmissao
+                </MudAlert>
+            }
+            else if (_cupom.NotaFiscalId.HasValue && _cupom.NotaFiscalStatus == StatusNotaFiscal.Rejeitada)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3 no-print">
+                    <div><b>@NomeDocumento(_cupom.NotaFiscalModelo) #@_cupom.NotaFiscalNumero — Rejeitada</b></div>
+                    @if (!string.IsNullOrWhiteSpace(_cupom.NotaFiscalMotivo))
+                    {
+                        <div class="mt-1">@_cupom.NotaFiscalMotivo</div>
+                        @if (ObterDicaErroSefaz(_cupom.NotaFiscalMotivo) is string dica)
+                        {
+                            <div class="mt-1" style="font-size: 12px; opacity: 0.9;"><b>Dica:</b> @dica</div>
+                        }
+                    }
+                    else
+                    {
+                        <div class="mt-1">Motivo não detalhado pela SEFAZ. Verifique as configurações fiscais (certificado, série, CSC/token e cadastro dos produtos).</div>
+                    }
+                </MudAlert>
+            }
+            else if (_cupom.NotaFiscalId.HasValue && _cupom.NotaFiscalStatus == StatusNotaFiscal.Autorizada)
+            {
+                <MudAlert Severity="Severity.Success" Dense="true" Class="mb-3 no-print">
+                    <b>@NomeDocumento(_cupom.NotaFiscalModelo) #@_cupom.NotaFiscalNumero autorizada!</b>
+                    @if (!string.IsNullOrWhiteSpace(_cupom.NotaFiscalProtocolo))
+                    {
+                        <span> Protocolo: @_cupom.NotaFiscalProtocolo</span>
+                    }
+                </MudAlert>
+            }
+
+            <div id="cupom-venda-print" style="font-family: 'Courier New', Courier, monospace; font-size: 12px; max-width: 360px; margin: 0 auto; border: 1px dashed #999; padding: 14px; background: #fff; color: #000; line-height: 1.35;">
+                @* Cabeçalho do Emitente *@
+                <div style="text-align: center;">
+                    <div style="font-weight: bold; font-size: 14px; text-transform: uppercase;">
+                        @(!string.IsNullOrWhiteSpace(_cupom.EmpresaNome) ? _cupom.EmpresaNome : "ERP")
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(_cupom.EmpresaCnpj))
+                    {
+                        <div style="font-size: 11px;">CNPJ: @FormatarCnpj(_cupom.EmpresaCnpj) @(!string.IsNullOrWhiteSpace(_cupom.EmpresaInscricaoEstadual) ? $"IE: {_cupom.EmpresaInscricaoEstadual}" : "")</div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_cupom.EmpresaEndereco))
+                    {
+                        <div style="font-size: 10px;">@_cupom.EmpresaEndereco</div>
+                    }
+                </div>
+
+                <hr style="border: none; border-top: 1px dashed #000; margin: 8px 0;" />
+
+                @* Tipo de Documento *@
+                <div style="text-align: center; font-weight: bold; font-size: 12px;">
+                    @if (_cupom.TipoOrigem == TipoOrigemCupomVenda.Orcamento)
+                    {
+                        <div>ORÇAMENTO</div>
+                        <div style="font-size: 10px; font-weight: normal;">(SEM VALOR FISCAL)</div>
+                    }
+                    else if (_cupom.NotaFiscalStatus == StatusNotaFiscal.Autorizada && _cupom.NotaFiscalModelo == ModeloDocumentoFiscal.NFCe)
+                    {
+                        <div>DANFE NFC-e</div>
+                        <div style="font-size: 10px; font-weight: normal;">Documento Auxiliar da Nota Fiscal de Consumidor Eletrônica</div>
+                    }
+                    else if (_cupom.NotaFiscalStatus == StatusNotaFiscal.Autorizada && _cupom.NotaFiscalModelo == ModeloDocumentoFiscal.NFe)
+                    {
+                        <div>COMPROVANTE DE VENDA — NF-e AUTORIZADA</div>
+                    }
+                    else
+                    {
+                        <div>PEDIDO DE VENDA</div>
+                        <div style="font-size: 10px; font-weight: normal;">(SEM VALOR FISCAL)</div>
+                    }
+                </div>
+
+                @if (_cupom.NotaFiscalStatus == StatusNotaFiscal.Autorizada && _cupom.NotaFiscalAmbiente == AmbienteFiscal.Homologacao)
+                {
+                    <div style="text-align: center; font-weight: bold; font-size: 10px; margin-top: 4px; border: 1px solid #000; padding: 2px;">
+                        EMITIDA EM AMBIENTE DE HOMOLOGAÇÃO - SEM VALOR FISCAL
+                    </div>
+                }
+
+                <hr style="border: none; border-top: 1px dashed #000; margin: 8px 0;" />
+
+                <div style="font-size: 11px;">
+                    <div>
+                        <b>@(_cupom.TipoOrigem == TipoOrigemCupomVenda.Orcamento ? "Orçamento" : "Pedido"):</b> @_cupom.Numero
+                        | <b>Status:</b> @_cupom.StatusTexto
+                    </div>
+                    <div><b>Data:</b> @_cupom.Data.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss", PtBr)</div>
+                    @if (_cupom.DataValidade.HasValue)
+                    {
+                        <div><b>Validade:</b> @_cupom.DataValidade.Value.ToLocalTime().ToString("dd/MM/yyyy", PtBr)</div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_cupom.VendedorNome))
+                    {
+                        <div><b>Vendedor:</b> @_cupom.VendedorNome</div>
+                    }
+                    <div><b>Cliente:</b> @_cupom.ClienteNome</div>
+                    @if (!string.IsNullOrWhiteSpace(_cupom.ClienteCpfCnpj))
+                    {
+                        <div><b>CPF/CNPJ:</b> @_cupom.ClienteCpfCnpj</div>
+                    }
+                </div>
+
+                <hr style="border: none; border-top: 1px dashed #000; margin: 8px 0;" />
+
+                @* Itens *@
+                <table style="width: 100%; border-collapse: collapse; font-size: 11px;">
+                    <thead>
+                        <tr style="border-bottom: 1px dashed #000; text-align: left;">
+                            <th style="padding-bottom: 3px;">#</th>
+                            <th style="padding-bottom: 3px;">DESCRIÇÃO</th>
+                            <th style="padding-bottom: 3px; text-align: right;">TOTAL</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @{ int idx = 1; }
+                        @foreach (var item in _cupom.Itens)
+                        {
+                            <tr>
+                                <td style="padding-top: 4px; vertical-align: top; width: 22px;">@idx.ToString("000")</td>
+                                <td colspan="2" style="padding-top: 4px;">
+                                    @(!string.IsNullOrWhiteSpace(item.Codigo) ? $"{item.Codigo} - " : "")@item.Descricao
+                                </td>
+                            </tr>
+                            <tr>
+                                <td></td>
+                                <td style="font-size: 10px;">
+                                    @item.Quantidade.ToString("N2", PtBr) UN x @item.ValorUnitario.ToString("C2", PtBr)
+                                    @if (item.ValorDesconto > 0)
+                                    {
+                                        <span> (Desc: -@item.ValorDesconto.ToString("C2", PtBr))</span>
+                                    }
+                                </td>
+                                <td style="text-align: right; font-weight: bold;">@item.Total.ToString("C2", PtBr)</td>
+                            </tr>
+                            idx++;
+                        }
+                    </tbody>
+                </table>
+
+                <hr style="border: none; border-top: 1px dashed #000; margin: 8px 0;" />
+
+                @* Totais *@
+                <div style="font-size: 12px;">
+                    <div style="display: flex; justify-content: space-between;">
+                        <span>Qtd. total de itens:</span>
+                        <span>@_cupom.Itens.Count</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between;">
+                        <span>Subtotal:</span>
+                        <span>@_cupom.ValorBruto.ToString("C2", PtBr)</span>
+                    </div>
+                    @if (_cupom.ValorDesconto > 0)
+                    {
+                        <div style="display: flex; justify-content: space-between;">
+                            <span>Desconto:</span>
+                            <span>- @_cupom.ValorDesconto.ToString("C2", PtBr)</span>
+                        </div>
+                    }
+                    <div style="display: flex; justify-content: space-between; font-size: 14px; font-weight: bold; margin-top: 4px; padding-top: 4px; border-top: 1px solid #000;">
+                        <span>VALOR TOTAL:</span>
+                        <span>@_cupom.ValorTotal.ToString("C2", PtBr)</span>
+                    </div>
+                </div>
+
+                @* Forma de Pagamento (Pedido) *@
+                @if (_cupom.TipoOrigem == TipoOrigemCupomVenda.PedidoVenda && !string.IsNullOrWhiteSpace(_cupom.FormaPagamentoNome))
+                {
+                    <hr style="border: none; border-top: 1px dashed #000; margin: 8px 0;" />
+                    <div style="font-weight: bold; font-size: 11px; margin-bottom: 2px;">FORMA DE PAGAMENTO</div>
+                    <div style="display: flex; justify-content: space-between; font-size: 11px;">
+                        <span>@_cupom.FormaPagamentoNome @(_cupom.NumeroParcelas > 1 ? $"({_cupom.NumeroParcelas}x)" : "")</span>
+                        <span>@_cupom.ValorTotal.ToString("C2", PtBr)</span>
+                    </div>
+                }
+
+                @* Observação *@
+                @if (!string.IsNullOrWhiteSpace(_cupom.Observacao))
+                {
+                    <hr style="border: none; border-top: 1px dashed #000; margin: 8px 0;" />
+                    <div style="font-size: 10px;">
+                        <b>Obs.:</b> @_cupom.Observacao
+                    </div>
+                }
+
+                @* Dados Fiscais SEFAZ + QR Code *@
+                @if (_cupom.NotaFiscalId.HasValue)
+                {
+                    <hr style="border: none; border-top: 1px dashed #000; margin: 8px 0;" />
+                    <div style="text-align: center; font-size: 11px;">
+                        @if (_cupom.NotaFiscalValorAproximadoTributos > 0)
+                        {
+                            <div style="font-size: 10px; margin-bottom: 6px;">
+                                Val. aprox. dos Tributos (Lei 12.741/2012): @_cupom.NotaFiscalValorAproximadoTributos.ToString("C2", PtBr)
+                            </div>
+                        }
+
+                        @if (_cupom.NotaFiscalStatus == StatusNotaFiscal.Autorizada || _cupom.NotaFiscalStatus == StatusNotaFiscal.Assinada)
+                        {
+                            @if (!string.IsNullOrWhiteSpace(_cupom.NotaFiscalUrlChave))
+                            {
+                                <div style="font-size: 10px;">Consulte pela Chave de Acesso em</div>
+                                <div style="font-size: 10px; word-break: break-all; margin-bottom: 4px;">@_cupom.NotaFiscalUrlChave</div>
+                            }
+
+                            @if (!string.IsNullOrWhiteSpace(_cupom.NotaFiscalChaveAcesso))
+                            {
+                                <div style="font-size: 10px; font-weight: bold;">CHAVE DE ACESSO</div>
+                                <div style="font-size: 10px; word-break: break-all; margin-bottom: 6px;">@FormatarChaveAcesso(_cupom.NotaFiscalChaveAcesso)</div>
+                            }
+
+                            <div style="font-size: 10px;">
+                                <b>@NomeDocumento(_cupom.NotaFiscalModelo) nº @(_cupom.NotaFiscalNumero?.ToString("000000000"))</b>
+                                @if (_cupom.NotaFiscalSerie.HasValue)
+                                {
+                                    <span> Série @_cupom.NotaFiscalSerie.Value.ToString("000")</span>
+                                }
+                                <span> @_cupom.Data.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss", PtBr)</span>
+                            </div>
+
+                            @if (!string.IsNullOrWhiteSpace(_cupom.NotaFiscalProtocolo))
+                            {
+                                <div style="font-size: 10px;">
+                                    Protocolo de Autorização: @_cupom.NotaFiscalProtocolo
+                                    @if (_cupom.NotaFiscalDataAutorizacao.HasValue)
+                                    {
+                                        <span> @_cupom.NotaFiscalDataAutorizacao.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss", PtBr)</span>
+                                    }
+                                </div>
+                            }
+                            else if (_cupom.NotaFiscalStatus == StatusNotaFiscal.Assinada)
+                            {
+                                <div style="font-size: 10px; font-weight: bold; margin-top: 2px;">
+                                    EMITIDA EM CONTINGÊNCIA — PENDENTE DE TRANSMISSÃO
+                                </div>
+                            }
+
+                            @if (!string.IsNullOrWhiteSpace(_cupom.NotaFiscalQrCodeBase64))
+                            {
+                                <div style="margin-top: 8px; text-align: center;">
+                                    <img src="@_cupom.NotaFiscalQrCodeBase64" alt="QR Code NFC-e" style="width: 150px; height: 150px; display: block; margin: 0 auto;" />
+                                    <div style="font-size: 9px; margin-top: 2px;">Consulta via leitor de QR Code</div>
+                                </div>
+                            }
+                        }
+                        else
+                        {
+                            <div>
+                                <b>@NomeDocumento(_cupom.NotaFiscalModelo) Nº @(_cupom.NotaFiscalNumero?.ToString("000000"))</b>
+                                @if (_cupom.NotaFiscalSerie.HasValue)
+                                {
+                                    <span> — Série @_cupom.NotaFiscalSerie.Value.ToString("000")</span>
+                                }
+                            </div>
+                            <div style="font-size: 10px; font-weight: bold;">Status: @_cupom.NotaFiscalStatus</div>
+                        }
+                    </div>
+                }
+
+                <hr style="border: none; border-top: 1px dashed #000; margin: 8px 0;" />
+                <div style="text-align: center; font-size: 11px;">Obrigado pela preferência!</div>
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        <div class="no-print d-flex align-center gap-1 flex-wrap">
+            @if (_cupom != null && _cupom.TipoOrigem == TipoOrigemCupomVenda.PedidoVenda && _cupom.PodeEmitirFiscal && !_cupom.NotaFiscalId.HasValue)
+            {
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Secondary" Disabled="@_emitindo"
+                           OnClick="@(() => EmitirNota(ModeloDocumentoFiscal.NFCe))">
+                    @if (_emitindo && _modeloEmProcessamento == ModeloDocumentoFiscal.NFCe)
+                    {
+                        <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-1" />
+                        <span>Emitindo NFC-e...</span>
+                    }
+                    else
+                    {
+                        <span>Emitir NFC-e</span>
+                    }
+                </MudButton>
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Secondary" Disabled="@_emitindo"
+                           OnClick="@(() => EmitirNota(ModeloDocumentoFiscal.NFe))">
+                    @if (_emitindo && _modeloEmProcessamento == ModeloDocumentoFiscal.NFe)
+                    {
+                        <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-1" />
+                        <span>Emitindo NF-e...</span>
+                    }
+                    else
+                    {
+                        <span>Emitir NF-e</span>
+                    }
+                </MudButton>
+            }
+            else if (_cupom?.NotaFiscalId is int nfId)
+            {
+                @if (_cupom.NotaFiscalModelo == ModeloDocumentoFiscal.NFe && (_cupom.NotaFiscalStatus == StatusNotaFiscal.Autorizada || _cupom.NotaFiscalStatus == StatusNotaFiscal.Assinada))
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success"
+                               StartIcon="@Icons.Material.Filled.ReceiptLong"
+                               Href="@($"/api/notas-fiscais/{nfId}/danfe")" Target="_blank">DANFE (PDF)</MudButton>
+                }
+                else if (_cupom.NotaFiscalStatus == StatusNotaFiscal.Rejeitada && _cupom.NotaFiscalModelo.HasValue)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Warning" Disabled="@_emitindo"
+                               OnClick="@(() => EmitirNota(_cupom.NotaFiscalModelo.Value))">
+                        @if (_emitindo)
+                        {
+                            <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-1" />
+                            <span>Reenviando...</span>
+                        }
+                        else
+                        {
+                            <span>Reenviar @NomeDocumento(_cupom.NotaFiscalModelo)</span>
+                        }
+                    </MudButton>
+                }
+            }
+            <MudButton Disabled="@_emitindo" OnClick="@(() => MudDialog.Close(_notaAlterada))">Fechar</MudButton>
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" StartIcon="@Icons.Material.Filled.Print" Disabled="@(_cupom == null || _emitindo)" OnClick="Imprimir">Imprimir Cupom</MudButton>
+        </div>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly CultureInfo PtBr = new("pt-BR");
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public int? OrcamentoId { get; set; }
+
+    [Parameter]
+    public int? PedidoVendaId { get; set; }
+
+    [Parameter]
+    public bool AutoImprimir { get; set; }
+
+    private CupomVendaDto? _cupom;
+    private bool _emitindo;
+    private bool _autoImpresso;
+    private bool _notaAlterada;
+    private ModeloDocumentoFiscal? _modeloEmProcessamento;
+    private string? _erroEmissao;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CarregarDadosAsync();
+    }
+
+    private async Task CarregarDadosAsync()
+    {
+        _cupom = await Mediator.Send(new ObterDadosCupomVendaQuery(OrcamentoId, PedidoVendaId));
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (AutoImprimir && !_autoImpresso && _cupom != null && !_emitindo)
+        {
+            var fiscalOk = !_cupom.NotaFiscalId.HasValue
+                || _cupom.NotaFiscalStatus == StatusNotaFiscal.Autorizada
+                || _cupom.NotaFiscalStatus == StatusNotaFiscal.Assinada;
+
+            if (fiscalOk)
+            {
+                _autoImpresso = true;
+                await Imprimir();
+            }
+        }
+    }
+
+    private async Task EmitirNota(ModeloDocumentoFiscal modelo)
+    {
+        if (_cupom == null || _cupom.TipoOrigem != TipoOrigemCupomVenda.PedidoVenda || _emitindo) return;
+        _emitindo = true;
+        _modeloEmProcessamento = modelo;
+        _erroEmissao = null;
+        StateHasChanged();
+
+        var nomeDoc = modelo == ModeloDocumentoFiscal.NFCe ? "NFC-e" : "NF-e";
+        try
+        {
+            var res = await Mediator.Send(new EmitirNotaFiscalCommand
+            {
+                PedidoVendaId = _cupom.Id,
+                Modelo = modelo,
+                TransmitirImediatamente = true
+            });
+
+            _notaAlterada = true;
+
+            if (res.Sucesso)
+            {
+                Snackbar.Add($"{nomeDoc} autorizada! {res.Mensagem}", Severity.Success);
+            }
+            else
+            {
+                _erroEmissao = $"{nomeDoc} não autorizada: {res.Mensagem}";
+                Snackbar.Add(_erroEmissao, Severity.Warning);
+            }
+
+            await CarregarDadosAsync();
+        }
+        catch (Exception ex)
+        {
+            _erroEmissao = $"Erro ao emitir {nomeDoc}: {ex.Message}";
+            Snackbar.Add(_erroEmissao, Severity.Error);
+        }
+        finally
+        {
+            _emitindo = false;
+            _modeloEmProcessamento = null;
+            StateHasChanged();
+        }
+    }
+
+    private async Task Imprimir()
+    {
+        var titulo = _cupom != null ? $"Cupom {_cupom.Numero}" : "Cupom";
+        await JS.InvokeVoidAsync("printCupomElement", "cupom-venda-print", titulo);
+    }
+
+    private static string NomeDocumento(ModeloDocumentoFiscal? modelo) =>
+        modelo == ModeloDocumentoFiscal.NFCe ? "NFC-e" : "NF-e";
+
+    private static string FormatarCnpj(string cnpj)
+    {
+        var d = new string(cnpj.Where(char.IsDigit).ToArray());
+        return d.Length == 14
+            ? $"{d[..2]}.{d[2..5]}.{d[5..8]}/{d[8..12]}-{d[12..]}"
+            : cnpj;
+    }
+
+    private static string FormatarChaveAcesso(string chave)
+    {
+        var d = new string(chave.Where(char.IsDigit).ToArray());
+        if (d.Length != 44) return chave;
+        return string.Join(" ", Enumerable.Range(0, 11).Select(i => d.Substring(i * 4, 4)));
+    }
+
+    private static string? ObterDicaErroSefaz(string? msg)
+    {
+        if (string.IsNullOrWhiteSpace(msg)) return null;
+        var m = msg.ToLowerInvariant();
+        if (m.Contains("ibge"))
+            return "Verifique o Código IBGE do município (7 dígitos) no cadastro da empresa e salve em Configurações Fiscais.";
+        if (m.Contains("duplicidade") || m.Contains("204") || m.Contains("539"))
+            return "A numeração fiscal já foi usada na SEFAZ. Ajuste o Último Número NFC-e em Emissor / Configurações Fiscais.";
+        if (m.Contains("certificado") || m.Contains("vencid") || m.Contains("senha") || m.Contains("pfx"))
+            return "Verifique o Certificado Digital A1 (.pfx) e a senha em Emissor / Configurações Fiscais.";
+        if (m.Contains("ncm") || m.Contains("cfop") || m.Contains("csosn") || m.Contains("schema") || m.Contains("tribut"))
+            return "Verifique NCM, CFOP e dados tributários dos produtos vendidos.";
+        if (m.Contains("csc") || m.Contains("qrcode"))
+            return "Verifique o ID do CSC e o Código CSC (token) em Emissor / Configurações Fiscais.";
+        return null;
+    }
+}

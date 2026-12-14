@@ -52,16 +52,103 @@
             document.body.removeChild(link);
             URL.revokeObjectURL(link.href);
         };
+        window.openPdfFromBase64 = function (base64, fileName) {
+            var byteCharacters = atob(base64);
+            var byteNumbers = new Array(byteCharacters.length);
+            for (var i = 0; i < byteCharacters.length; i++) {
+                byteNumbers[i] = byteCharacters.charCodeAt(i);
+            }
+            var byteArray = new Uint8Array(byteNumbers);
+            var blob = new Blob([byteArray], { type: 'application/pdf' });
+            var url = URL.createObjectURL(blob);
+            var win = window.open(url, '_blank');
+            if (!win || win.closed || typeof win.closed === 'undefined') {
+                var link = document.createElement('a');
+                link.href = url;
+                link.download = fileName || 'documento.pdf';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            }
+            setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+        };
+        window.openUrlOrDownload = function (url, fileName) {
+            var win = window.open(url, '_blank');
+            if (!win || win.closed || typeof win.closed === 'undefined') {
+                var link = document.createElement('a');
+                link.href = url;
+                link.target = '_blank';
+                link.rel = 'noopener';
+                if (fileName) link.download = fileName;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            }
+        };
         window.printCupomElement = function (elementId, title) {
             var el = document.getElementById(elementId);
             if (!el) { window.print(); return; }
-            var win = window.open('', '_blank', 'width=420,height=700');
-            if (!win) { window.print(); return; }
-            win.document.open();
-            win.document.write('<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>' + (title || 'Cupom') + '</title>' +
-                '<style>@@page{size:80mm auto;margin:4mm;}body{font-family:"Courier New",Courier,monospace;font-size:12px;color:#000;background:#fff;margin:0;padding:8px;width:320px;margin:0 auto;}hr{border:none;border-top:1px dashed #000;margin:6px 0;}table{width:100%;border-collapse:collapse;}td,th{padding:2px 0;font-size:11px;vertical-align:top;}img{max-width:100%;height:auto;}</style>' +
-                '</head><body>' + el.innerHTML + '<script>(function(){function doPrint(){setTimeout(function(){window.print();},120);}window.onload=function(){var imgs=Array.prototype.slice.call(document.images||[]);var pending=imgs.filter(function(i){return !i.complete;});if(!pending.length){doPrint();return;}var left=pending.length;var done=false;function step(){if(done)return;left--;if(left<=0){done=true;doPrint();}}pending.forEach(function(i){i.addEventListener("load",step);i.addEventListener("error",step);});setTimeout(function(){if(!done){done=true;doPrint();}},1500);};})();<\/script></body></html>');
-            win.document.close();
+
+            var oldFrame = document.getElementById('erp-cupom-print-frame');
+            if (oldFrame && oldFrame.parentNode) {
+                oldFrame.parentNode.removeChild(oldFrame);
+            }
+
+            var iframe = document.createElement('iframe');
+            iframe.id = 'erp-cupom-print-frame';
+            iframe.style.position = 'fixed';
+            iframe.style.right = '0';
+            iframe.style.bottom = '0';
+            iframe.style.width = '0';
+            iframe.style.height = '0';
+            iframe.style.border = '0';
+            iframe.style.visibility = 'hidden';
+            document.body.appendChild(iframe);
+
+            var doc = iframe.contentWindow ? iframe.contentWindow.document : iframe.contentDocument;
+            var html = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>' + (title || 'Cupom') + '</title>' +
+                '<style>@@page{size:80mm auto;margin:4mm;}body{font-family:"Courier New",Courier,monospace;font-size:12px;color:#000;background:#fff;margin:0 auto;padding:8px;width:320px;}hr{border:none;border-top:1px dashed #000;margin:6px 0;}table{width:100%;border-collapse:collapse;}td,th{padding:2px 0;font-size:11px;vertical-align:top;}img{max-width:100%;height:auto;}</style>' +
+                '</head><body>' + el.innerHTML + '</body></html>';
+
+            doc.open();
+            doc.write(html);
+            doc.close();
+
+            var printed = false;
+            function doPrint() {
+                if (printed) return;
+                printed = true;
+                setTimeout(function () {
+                    try {
+                        iframe.contentWindow.focus();
+                        iframe.contentWindow.print();
+                    } catch (e) {
+                        window.print();
+                    }
+                    setTimeout(function () {
+                        if (iframe && iframe.parentNode) {
+                            iframe.parentNode.removeChild(iframe);
+                        }
+                    }, 60000);
+                }, 120);
+            }
+
+            var imgs = Array.prototype.slice.call(doc.images || []);
+            var pending = imgs.filter(function (i) { return !i.complete; });
+            if (!pending.length) {
+                doPrint();
+                return;
+            }
+            var left = pending.length;
+            function step() {
+                left--;
+                if (left <= 0) doPrint();
+            }
+            pending.forEach(function (i) {
+                i.addEventListener('load', step);
+                i.addEventListener('error', step);
+            });
+            setTimeout(doPrint, 1500);
         };
     </script>
 </body>

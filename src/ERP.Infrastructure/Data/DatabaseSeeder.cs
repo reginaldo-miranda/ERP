@@ -120,6 +120,28 @@ public static class DatabaseSeeder
             await context.SaveChangesAsync();
         }
 
+        string operadorPdvRoleName = "OperadorPdv";
+        if (!await roleManager.RoleExistsAsync(operadorPdvRoleName))
+        {
+            await roleManager.CreateAsync(new IdentityRole(operadorPdvRoleName));
+        }
+
+        var operadorPdvRole = await roleManager.FindByNameAsync(operadorPdvRoleName);
+        if (operadorPdvRole != null)
+        {
+            var permPdvOperar = await context.Permissoes.FirstOrDefaultAsync(p => p.Codigo == "Pdv.Operar");
+            if (permPdvOperar != null &&
+                !await context.PapelPermissoes.AnyAsync(pp => pp.PapelId == operadorPdvRole.Id && pp.PermissaoId == permPdvOperar.Id))
+            {
+                context.PapelPermissoes.Add(new PapelPermissao
+                {
+                    PapelId = operadorPdvRole.Id,
+                    PermissaoId = permPdvOperar.Id
+                });
+                await context.SaveChangesAsync();
+            }
+        }
+
         // 4. Empresa Padrão
         Empresa? empresaPadrao = await context.Empresas.IgnoreQueryFilters().FirstOrDefaultAsync();
         if (empresaPadrao == null)

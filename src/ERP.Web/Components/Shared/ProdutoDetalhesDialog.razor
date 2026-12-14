@@ -1,0 +1,203 @@
+@using ERP.Application.Common.Interfaces
+@using ERP.Domain.Core.Entities.Cadastros
+@using ERP.Domain.Core.Entities.Estoque
+@using Microsoft.EntityFrameworkCore
+@inject IApplicationDbContext DbContext
+
+<MudDialog MaxWidth="MaxWidth.Small" FullWidth="true">
+    <TitleContent>
+        <div class="d-flex align-center gap-2">
+            <MudIcon Icon="@Icons.Material.Filled.Inventory2" Color="Color.Primary" />
+            <MudText Typo="Typo.h6" Class="fw-bold">Detalhes do Produto</MudText>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        @if (_carregando)
+        {
+            <div class="d-flex justify-center pa-8">
+                <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+            </div>
+        }
+        else if (_produto == null)
+        {
+            <MudAlert Severity="Severity.Warning">Produto não encontrado.</MudAlert>
+        }
+        else
+        {
+            <div class="d-flex flex-column gap-3">
+                <!-- Cabeçalho com imagem e identificação -->
+                <div class="d-flex gap-3 align-start">
+                    @if (!string.IsNullOrWhiteSpace(_produto.ImagemUrl))
+                    {
+                        <MudImage Src="@_produto.ImagemUrl" Alt="@_produto.Nome" Width="96" Height="96" ObjectFit="ObjectFit.Contain"
+                                  Class="rounded pa-1" Style="background: #ffffff; border: 1px solid var(--mud-palette-lines-default); flex-shrink: 0;" />
+                    }
+                    else
+                    {
+                        <div class="d-flex align-center justify-center rounded"
+                             style="width: 96px; height: 96px; flex-shrink: 0; background-color: var(--mud-palette-background-grey);">
+                            <MudIcon Icon="@Icons.Material.Filled.Inventory2" Size="Size.Large" Color="Color.Secondary" />
+                        </div>
+                    }
+
+                    <div style="min-width: 0; flex: 1;">
+                        <MudText Typo="Typo.subtitle1" Class="fw-bold" Style="line-height: 1.25;">@_produto.Nome</MudText>
+                        <div class="d-flex flex-wrap gap-1 mt-1">
+                            @if (!string.IsNullOrWhiteSpace(_produto.Codigo))
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default">Cód: @_produto.Codigo</MudChip>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(_produto.CodigoBarras))
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info">EAN: @_produto.CodigoBarras</MudChip>
+                            }
+                            @if (_produto.Categoria != null)
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Secondary">@_produto.Categoria.Nome</MudChip>
+                            }
+                            @if (_produto.UnidadeMedida != null)
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@_produto.UnidadeMedida.Sigla</MudChip>
+                            }
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Descrição completa -->
+                <MudPaper Elevation="0" Class="pa-3" Style="background: var(--mud-palette-background-grey); border-radius: 8px;">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mb-1">DESCRIÇÃO</MudText>
+                    @if (!string.IsNullOrWhiteSpace(_produto.Descricao))
+                    {
+                        <MudText Typo="Typo.body2" Style="white-space: pre-wrap;">@_produto.Descricao</MudText>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Secondary"><i>Sem descrição detalhada cadastrada.</i></MudText>
+                    }
+                </MudPaper>
+
+                <!-- Preços e Estoque -->
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="@(MostrarCusto ? 6 : 12)">
+                        <MudPaper Elevation="0" Outlined="true" Class="pa-3">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">PREÇO DE VENDA</MudText>
+                            <MudText Typo="Typo.h5" Color="Color.Primary" Class="fw-bold">@_produto.PrecoVenda.ToString("C2")</MudText>
+                        </MudPaper>
+                    </MudItem>
+                    @if (MostrarCusto)
+                    {
+                        <MudItem xs="12" sm="6">
+                            <MudPaper Elevation="0" Outlined="true" Class="pa-3">
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">PREÇO DE CUSTO</MudText>
+                                <MudText Typo="Typo.h6" Class="fw-bold">@_produto.PrecoCusto.ToString("C2")</MudText>
+                            </MudPaper>
+                        </MudItem>
+                    }
+                </MudGrid>
+
+                <!-- Saldo por Depósito -->
+                <MudPaper Elevation="0" Outlined="true" Class="pa-3">
+                    <div class="d-flex justify-space-between align-center mb-1">
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">ESTOQUE DISPONÍVEL</MudText>
+                        <MudChip T="string" Size="Size.Small" Color="@(_estoqueTotal > 0 ? Color.Success : Color.Warning)">
+                            Total: @_estoqueTotal.ToString("N2") @(_produto.UnidadeMedida?.Sigla ?? "")
+                        </MudChip>
+                    </div>
+                    @if (_estoques.Count == 0)
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">Nenhum saldo registrado em depósito.</MudText>
+                    }
+                    else
+                    {
+                        @foreach (var est in _estoques)
+                        {
+                            <div class="d-flex justify-space-between align-center py-1" style="border-top: 1px dashed var(--mud-palette-lines-default);">
+                                <MudText Typo="Typo.body2">@est.Deposito.Nome</MudText>
+                                <MudText Typo="Typo.body2" Class="fw-bold">@est.Quantidade.ToString("N2")</MudText>
+                            </div>
+                        }
+                    }
+                </MudPaper>
+
+                <!-- Dados Fiscais / Referência -->
+                @if (!string.IsNullOrWhiteSpace(_produto.Ncm) || !string.IsNullOrWhiteSpace(_produto.Cest) ||
+                     !string.IsNullOrWhiteSpace(_produto.Cfop) || !string.IsNullOrWhiteSpace(_produto.CodigoFornecedor))
+                {
+                    <MudPaper Elevation="0" Class="pa-2 px-3" Style="background: var(--mud-palette-background-grey); border-radius: 8px;">
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mb-1">DADOS FISCAIS E REFERÊNCIA</MudText>
+                        <div class="d-flex flex-wrap gap-4">
+                            @if (!string.IsNullOrWhiteSpace(_produto.Ncm))
+                            {
+                                <MudText Typo="Typo.caption"><b>NCM:</b> @_produto.Ncm</MudText>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(_produto.Cest))
+                            {
+                                <MudText Typo="Typo.caption"><b>CEST:</b> @_produto.Cest</MudText>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(_produto.Cfop))
+                            {
+                                <MudText Typo="Typo.caption"><b>CFOP:</b> @_produto.Cfop</MudText>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(_produto.CodigoFornecedor))
+                            {
+                                <MudText Typo="Typo.caption"><b>Cód. Fornecedor:</b> @_produto.CodigoFornecedor</MudText>
+                            }
+                        </div>
+                    </MudPaper>
+                }
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (MostrarBotaoAdicionar && _produto != null)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.AddShoppingCart"
+                       OnClick="AdicionarEFechar">
+                Adicionar ao Cupom
+            </MudButton>
+        }
+        <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="Fechar">Fechar</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = null!;
+    [Parameter] public int ProdutoId { get; set; }
+    [Parameter] public bool MostrarCusto { get; set; } = false;
+    [Parameter] public bool MostrarBotaoAdicionar { get; set; } = false;
+
+    private bool _carregando = true;
+    private Produto? _produto;
+    private List<EstoqueProduto> _estoques = new();
+    private decimal _estoqueTotal => _estoques.Sum(e => e.Quantidade);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _carregando = true;
+            _produto = await DbContext.Produtos
+                .AsNoTracking()
+                .Include(p => p.Categoria)
+                .Include(p => p.UnidadeMedida)
+                .FirstOrDefaultAsync(p => p.Id == ProdutoId);
+
+            if (_produto != null)
+            {
+                _estoques = await DbContext.EstoqueProdutos
+                    .AsNoTracking()
+                    .Include(e => e.Deposito)
+                    .Where(e => e.ProdutoId == ProdutoId)
+                    .OrderBy(e => e.Deposito.Nome)
+                    .ToListAsync();
+            }
+        }
+        finally
+        {
+            _carregando = false;
+        }
+    }
+
+    private void AdicionarEFechar() => MudDialog.Close(DialogResult.Ok(true));
+    private void Fechar() => MudDialog.Cancel();
+}

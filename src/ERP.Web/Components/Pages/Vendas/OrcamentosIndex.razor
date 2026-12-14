@@ -204,6 +204,9 @@
                         <MudMenuItem Icon="@Icons.Material.Filled.PictureAsPdf" OnClick="@(() => BaixarPdf(context.Id))">
                             Baixar / Imprimir PDF
                         </MudMenuItem>
+                        <MudMenuItem Icon="@Icons.Material.Filled.Print" OnClick="@(() => AbrirCupom(context.Id))">
+                            Imprimir Cupom
+                        </MudMenuItem>
                         @if (context.Status == StatusOrcamento.Aberto)
                         {
                             <MudMenuItem Icon="@Icons.Material.Filled.Edit" OnClick="@(() => EditarOrcamento(context))">
@@ -438,11 +441,20 @@
         {
             var pdfBytes = await Mediator.Send(new GerarOrcamentoPdfQuery(id));
             string base64 = Convert.ToBase64String(pdfBytes);
-            await JS.InvokeVoidAsync("open", $"data:application/pdf;base64,{base64}", "_blank");
+            await JS.InvokeVoidAsync("openPdfFromBase64", base64, $"Orcamento_{id}.pdf");
         }
         catch (Exception ex)
         {
             Snackbar.Add($"Erro ao gerar PDF: {ex.Message}", Severity.Error);
         }
+    }
+
+    private async Task AbrirCupom(int id)
+    {
+        var parameters = new DialogParameters<VendaCupomDialog>
+        {
+            { x => x.OrcamentoId, id }
+        };
+        await DialogService.ShowAsync<VendaCupomDialog>("Cupom Orçamento", parameters, new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
     }
 }

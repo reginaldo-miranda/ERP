@@ -3,14 +3,15 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 API_NFE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)/api_nfe"
+API_INTEGRACOES_DIR="$(cd "$SCRIPT_DIR/.." && pwd)/api_integracoes"
 
 echo "============================================"
-echo "   ERP + API NF-e - Iniciando Sistema"
+echo "   ERP + APIs - Iniciando Sistema"
 echo "============================================"
 echo ""
 
 # 1. Verificar se o Docker está instalado e ativo
-echo "[1/4] Verificando Docker..."
+echo "[1/5] Verificando Docker..."
 if ! command -v docker >/dev/null 2>&1; then
     echo "[ERRO] Docker não encontrado no PATH! Instale o Docker Desktop e tente novamente."
     read -r -p "Pressione Enter para fechar..."
@@ -44,7 +45,7 @@ echo "      OK - Docker ativo"
 echo ""
 
 # 2. Subir api_nfe
-echo "[2/4] Subindo API NF-e (api_nfe_db + api_nfe_app)..."
+echo "[2/5] Subindo API NF-e (api_nfe_db + api_nfe_app)..."
 if [ -d "$API_NFE_DIR" ] && [ -f "$API_NFE_DIR/docker-compose.yml" ]; then
     (cd "$API_NFE_DIR" && docker compose up -d)
     echo "      OK - API NF-e iniciada (porta 3333)"
@@ -53,15 +54,25 @@ else
 fi
 echo ""
 
-# 3. Subir ERP
-echo "[3/4] Subindo ERP (erp-db + erp-web)..."
+# 3. Subir api_integracoes
+echo "[3/5] Subindo API Integrações (postgres + redis + api_integracoes_app)..."
+if [ -d "$API_INTEGRACOES_DIR" ] && [ -f "$API_INTEGRACOES_DIR/docker-compose.yml" ]; then
+    (cd "$API_INTEGRACOES_DIR" && docker compose up -d)
+    echo "      OK - API Integrações iniciada (porta 3000)"
+else
+    echo "[AVISO] Diretório $API_INTEGRACOES_DIR não encontrado. Pulando api_integracoes."
+fi
+echo ""
+
+# 4. Subir ERP
+echo "[4/5] Subindo ERP (erp-db + erp-web)..."
 cd "$SCRIPT_DIR"
 docker compose up -d
 echo "      OK - ERP iniciado"
 echo ""
 
-# 4. Aguardar erp-web responder na porta 5219
-echo "[4/4] Aguardando ERP responder em http://localhost:5219 ..."
+# 5. Aguardar erp-web responder na porta 5219
+echo "[5/5] Aguardando ERP responder em http://localhost:5219 ..."
 READY=0
 for i in $(seq 1 60); do
     CODE=$(curl -s --noproxy "*" -o /dev/null -w "%{http_code}" http://localhost:5219/login || true)
@@ -84,10 +95,11 @@ echo "============================================"
 echo "   SISTEMA INICIADO COM SUCESSO!"
 echo "============================================"
 echo ""
-echo "  ERP Login:  http://localhost:5219/login"
-echo "  Swagger:    http://localhost:5219/swagger"
-echo "  API NF-e:   http://localhost:3333"
-echo "  Banco ERP:  localhost:5432 (erp_db)"
+echo "  ERP Login:        http://localhost:5219/login"
+echo "  Swagger:          http://localhost:5219/swagger"
+echo "  API NF-e:         http://localhost:3333"
+echo "  API Integrações:  http://localhost:3000"
+echo "  Banco ERP:        localhost:5432 (erp_db)"
 echo ""
 echo "  Usuário padrão: admin@erp.com / Admin@123"
 echo "  Para desligar:  execute Desligar-Sistema.command"

@@ -1,5 +1,6 @@
 @page "/vendas/faturamento"
 @using ERP.Application.Common.Interfaces
+@using ERP.Application.Fiscal.Commands
 @using ERP.Application.Vendas.Commands
 @using ERP.Application.Vendas.DTOs
 @using ERP.Application.Vendas.Queries
@@ -12,6 +13,7 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 @inject IApplicationDbContext Context
+@inject IJSRuntime JS
 
 <PageTitle>Faturamento de Vendas - ERP</PageTitle>
 
@@ -195,13 +197,56 @@
                             <MudTd DataLabel="Ações" Class="text-center">
                                 @if (context.Status == StatusFaturamento.Emitido)
                                 {
-                                    <MudButton Variant="Variant.Outlined"
-                                               Color="Color.Primary"
-                                               Size="Size.Small"
-                                               StartIcon="@Icons.Material.Filled.ReceiptLong"
-                                               OnClick="@(() => EmitirNotaFiscal(context.PedidoVendaId))">
-                                        Emitir NF-e
-                                    </MudButton>
+                                    <div class="d-flex justify-center gap-1 flex-wrap">
+                                        @if (_notasPorPedido.TryGetValue(context.PedidoVendaId, out var nota))
+                                        {
+                                            @if (nota.Modelo == ModeloDocumentoFiscal.NFCe)
+                                            {
+                                                <MudButton Variant="Variant.Outlined"
+                                                           Color="Color.Success"
+                                                           Size="Size.Small"
+                                                           StartIcon="@Icons.Material.Filled.Print"
+                                                           OnClick="@(() => AbrirCupom(context.PedidoVendaId))">
+                                                    Imprimir NFC-e
+                                                </MudButton>
+                                            }
+                                            else
+                                            {
+                                                <MudButton Variant="Variant.Outlined"
+                                                           Color="Color.Success"
+                                                           Size="Size.Small"
+                                                           StartIcon="@Icons.Material.Filled.Print"
+                                                           Href="@($"/api/notas-fiscais/{nota.Id}/danfe")"
+                                                           Target="_blank">
+                                                    Imprimir DANFE
+                                                </MudButton>
+                                                <MudButton Variant="Variant.Outlined"
+                                                           Color="Color.Default"
+                                                           Size="Size.Small"
+                                                           StartIcon="@Icons.Material.Filled.Receipt"
+                                                           OnClick="@(() => AbrirCupom(context.PedidoVendaId))">
+                                                    Cupom
+                                                </MudButton>
+                                            }
+                                        }
+                                        else
+                                        {
+                                            <MudButton Variant="Variant.Outlined"
+                                                       Color="Color.Primary"
+                                                       Size="Size.Small"
+                                                       StartIcon="@Icons.Material.Filled.ReceiptLong"
+                                                       OnClick="@(() => EmitirNotaFiscal(context.PedidoVendaId))">
+                                                Emitir NF-e
+                                            </MudButton>
+                                            <MudButton Variant="Variant.Outlined"
+                                                       Color="Color.Default"
+                                                       Size="Size.Small"
+                                                       StartIcon="@Icons.Material.Filled.Print"
+                                                       OnClick="@(() => AbrirCupom(context.PedidoVendaId))">
+                                                Cupom
+                                            </MudButton>
+                                        }
+                                    </div>
                                 }
                             </MudTd>
                         </RowTemplate>
@@ -216,6 +261,7 @@
     private bool _carregando = true;
     private List<PedidoVendaListItemDto> _pedidosAFaturar = new();
     private List<Faturamento> _faturamentos = new();
+    private Dictionary<int, (int Id, ModeloDocumentoFiscal Modelo)> _notasPorPedido = new();
 
     private decimal _totalReceitaFaturada = 0m;
     private decimal _totalCmvFaturado = 0m;
@@ -244,6 +290,30 @@
                     .ThenInclude(p => p.Cliente)
                 .OrderByDescending(f => f.DataFaturamento)
                 .ToListAsync();
+
+            var pedidoIds = _faturamentos
+                .Select(f => f.PedidoVendaId)
+                .Distinct()
+                .ToList();
+
+            if (pedidoIds.Count > 0)
+            {
+                var notas = await Context.NotasFiscais.AsNoTracking()
+                    .Where(n => n.PedidoVendaId.HasValue
+                        && pedidoIds.Contains(n.PedidoVendaId.Value)
+                        && (n.Status == StatusNotaFiscal.Autorizada || n.Status == StatusNotaFiscal.Assinada))
+                    .OrderByDescending(n => n.DataEmissao)
+                    .Select(n => new { PedidoVendaId = n.PedidoVendaId!.Value, n.Id, n.Modelo })
+                    .ToListAsync();
+
+                _notasPorPedido = notas
+                    .GroupBy(n => n.PedidoVendaId)
+                    .ToDictionary(g => g.Key, g => (g.First().Id, g.First().Modelo));
+            }
+            else
+            {
+                _notasPorPedido = new();
+            }
 
             var emitidos = _faturamentos.Where(f => f.Status == StatusFaturamento.Emitido).ToList();
             _totalFaturamentosEmitidos = emitidos.Count;
@@ -274,12 +344,18 @@
         var dialog = await DialogService.ShowAsync<FaturarPedidoDialog>("Faturar Pedido", parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
         var result = await dialog.Result;
 
-        if (result != null && !result.Canceled && result.Data is FaturarPedidoDto dto)
+        if (result != null && !result.Canceled && result.Data is FaturarPedidoDialog.FaturarPedidoResultado res)
         {
             try
             {
-                var fatId = await Mediator.Send(new FaturarPedidoVendaCommand(dto));
+                var fatId = await Mediator.Send(new FaturarPedidoVendaCommand(res.Dto));
                 Snackbar.Add($"Pedido {item.Numero} faturado com sucesso! Baixa de estoque e títulos financeiros gerados.", Severity.Success);
+
+                if (res.ModeloFiscal.HasValue)
+                {
+                    await EmitirDocumentoFiscalAsync(item.Id, item.Numero, res.ModeloFiscal.Value);
+                }
+
                 await CarregarDados();
             }
             catch (Exception ex)
@@ -289,12 +365,101 @@
         }
     }
 
+    private async Task EmitirDocumentoFiscalAsync(int pedidoVendaId, string pedidoNumero, ModeloDocumentoFiscal modelo)
+    {
+        var nomeDoc = modelo == ModeloDocumentoFiscal.NFCe ? "NFC-e" : "NF-e";
+        _carregando = true;
+        StateHasChanged();
+
+        try
+        {
+            var fiscalResult = await Mediator.Send(new EmitirNotaFiscalCommand
+            {
+                PedidoVendaId = pedidoVendaId,
+                Modelo = modelo,
+                TransmitirImediatamente = true
+            });
+
+            if (fiscalResult.Sucesso)
+            {
+                Snackbar.Add($"{nomeDoc} do pedido {pedidoNumero} emitida com sucesso!", Severity.Success);
+                if (modelo == ModeloDocumentoFiscal.NFCe)
+                {
+                    await CarregarDados();
+                    await AbrirCupom(pedidoVendaId, autoImprimir: true);
+                    return;
+                }
+                else if (fiscalResult.NotaFiscalId > 0)
+                {
+                    var imprimir = await DialogService.ShowMessageBoxAsync(
+                        $"{nomeDoc} Autorizada",
+                        $"Pedido {pedidoNumero} autorizado com sucesso.\nChave de acesso: {fiscalResult.ChaveAcesso}",
+                        yesText: $"Imprimir {nomeDoc}",
+                        cancelText: "OK");
+
+                    if (imprimir == true)
+                    {
+                        await JS.InvokeVoidAsync("openUrlOrDownload", $"/api/notas-fiscais/{fiscalResult.NotaFiscalId}/danfe", $"DANFE_NF_{fiscalResult.NotaFiscalId}.pdf");
+                    }
+                }
+                else
+                {
+                    await DialogService.ShowMessageBoxAsync(
+                        $"{nomeDoc} Autorizada",
+                        $"Pedido {pedidoNumero} autorizado com sucesso.\nChave de acesso: {fiscalResult.ChaveAcesso}",
+                        yesText: "OK");
+                }
+            }
+            else
+            {
+                var motivo = string.IsNullOrWhiteSpace(fiscalResult.MotivoStatus) ? fiscalResult.Mensagem : fiscalResult.MotivoStatus;
+                Snackbar.Add($"Não foi possível autorizar a {nomeDoc} do pedido {pedidoNumero}: {motivo}", Severity.Warning);
+                await DialogService.ShowMessageBoxAsync(
+                    $"Retorno {nomeDoc} - Pedido {pedidoNumero}",
+                    $"Não foi possível autorizar:\n{motivo}",
+                    yesText: "Entendi");
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao emitir {nomeDoc} do pedido {pedidoNumero}: {ex.Message}", Severity.Error);
+            await DialogService.ShowMessageBoxAsync(
+                $"Erro ao emitir {nomeDoc}",
+                ex.Message,
+                yesText: "Fechar");
+        }
+        finally
+        {
+            _carregando = false;
+            StateHasChanged();
+        }
+    }
+
     private async Task EmitirNotaFiscal(int? pedidoVendaId)
     {
         if (!pedidoVendaId.HasValue) return;
         var parameters = new DialogParameters { ["PedidoVendaIdInicial"] = pedidoVendaId.Value };
         var dialog = await DialogService.ShowAsync<EmitirNotaFiscalDialog>(
             "Emitir Nota Fiscal", parameters, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
-        await dialog.Result;
+        var result = await dialog.Result;
+        if (result != null && !result.Canceled)
+        {
+            await CarregarDados();
+        }
+    }
+
+    private async Task AbrirCupom(int pedidoVendaId, bool autoImprimir = false)
+    {
+        var parameters = new DialogParameters<VendaCupomDialog>
+        {
+            { x => x.PedidoVendaId, pedidoVendaId },
+            { x => x.AutoImprimir, autoImprimir }
+        };
+        var dialog = await DialogService.ShowAsync<VendaCupomDialog>("Cupom Pedido", parameters, new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
+        var result = await dialog.Result;
+        if (result is { Canceled: false, Data: true })
+        {
+            await CarregarDados();
+        }
     }
 }

@@ -9,6 +9,8 @@
 @inject IMediator Mediator
 @inject IApplicationDbContext Context
 @inject ISnackbar Snackbar
+@inject IDialogService DialogService
+@inject IJSRuntime JS
 
 <MudDialog MaxWidth="MaxWidth.Medium" FullWidth="true">
     <TitleContent>
@@ -355,6 +357,20 @@
             if (resultado.Sucesso)
             {
                 Snackbar.Add($"Documento fiscal emitido com sucesso! Chave: {resultado.ChaveAcesso}", Severity.Success);
+                if (resultado.NotaFiscalId > 0)
+                {
+                    var nomeDoc = _modelo == ModeloDocumentoFiscal.NFCe ? "NFC-e" : "NF-e";
+                    var imprimir = await DialogService.ShowMessageBoxAsync(
+                        $"{nomeDoc} Autorizada",
+                        $"Documento fiscal autorizado com sucesso.\nChave de acesso: {resultado.ChaveAcesso}",
+                        yesText: $"Imprimir {nomeDoc}",
+                        cancelText: "OK");
+
+                    if (imprimir == true)
+                    {
+                        await JS.InvokeVoidAsync("open", $"/api/notas-fiscais/{resultado.NotaFiscalId}/danfe", "_blank");
+                    }
+                }
                 MudDialog.Close(DialogResult.Ok(resultado));
             }
             else

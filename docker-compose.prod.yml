@@ -37,6 +37,39 @@ services:
       - api_nfe_storage:/app/storage
       - api_nfe_certs:/app/certs
 
+  redis:
+    image: redis:7-alpine
+    container_name: api_integracoes_prod_redis
+    restart: unless-stopped
+    volumes:
+      - api_integracoes_redis_data:/data
+
+  api_integracoes:
+    build:
+      context: ../api_integracoes
+      dockerfile: Dockerfile
+    container_name: api_integracoes_prod_app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+      PORT: 3000
+      NODE_ENV: production
+      TZ: America/Sao_Paulo
+      DATABASE_URL: postgresql://${POSTGRES_USER:-erp_user}:${POSTGRES_PASSWORD}@postgres:5432/${API_INTEGRACOES_DB:-api_integracoes}?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      ENCRYPTION_KEY: ${API_INTEGRACOES_ENCRYPTION_KEY}
+      ADMIN_API_KEY: ${API_INTEGRACOES_ADMIN_KEY}
+      NUVEMSHOP_APP_ID: ${NUVEMSHOP_APP_ID:-}
+      NUVEMSHOP_CLIENT_SECRET: ${NUVEMSHOP_CLIENT_SECRET:-}
+      NUVEMSHOP_USER_AGENT: ${NUVEMSHOP_USER_AGENT:-integrabrain (contato@netuno.com.br)}
+      ML_CLIENT_ID: ${ML_CLIENT_ID:-}
+      ML_CLIENT_SECRET: ${ML_CLIENT_SECRET:-}
+
   erp-web:
     build:
       context: .
@@ -48,6 +81,8 @@ services:
         condition: service_healthy
       api_nfe:
         condition: service_started
+      api_integracoes:
+        condition: service_started
     ports:
       - "80:5000"
     environment:
@@ -56,6 +91,8 @@ services:
       ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-erp_db};Username=${POSTGRES_USER:-erp_user};Password=${POSTGRES_PASSWORD}
       ApiNfe__BaseUrl: http://api_nfe:3333
       ApiNfe__ApiKey: ${API_NFE_MASTER_KEY}
+      ApiIntegracoes__BaseUrl: http://api_integracoes:3000
+      ApiIntegracoes__AdminApiKey: ${API_INTEGRACOES_ADMIN_KEY}
     volumes:
       - ./xmls:/app/xmls
       - ./uploads:/app/wwwroot/uploads
@@ -65,4 +102,5 @@ volumes:
   erp_prod_pgdata:
   api_nfe_storage:
   api_nfe_certs:
+  api_integracoes_redis_data:
   erp_prod_dataprotection:

@@ -194,7 +194,7 @@
         {
             var pdfBytes = await Mediator.Send(new GerarPedidoCompraPdfQuery(PedidoCompraId));
             string base64 = Convert.ToBase64String(pdfBytes);
-            await JS.InvokeVoidAsync("open", $"data:application/pdf;base64,{base64}", "_blank");
+            await JS.InvokeVoidAsync("openPdfFromBase64", base64, $"PedidoCompra_{PedidoCompraId}.pdf");
         }
         catch (Exception ex)
         {

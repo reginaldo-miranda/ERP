@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using ERP.Application.Marketplaces;
 using ERP.Application.Marketplaces.DTOs;
 using ERP.Domain.Core.Entities.Cadastros;
@@ -23,7 +24,8 @@ public class MarketplaceIntegracaoService : IMarketplaceIntegracaoService
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        PropertyNameCaseInsensitive = true
+        PropertyNameCaseInsensitive = true,
+        NumberHandling = JsonNumberHandling.AllowReadingFromString
     };
 
     private readonly HttpClient _http;
@@ -71,7 +73,7 @@ public class MarketplaceIntegracaoService : IMarketplaceIntegracaoService
 
         var tenantName = string.IsNullOrWhiteSpace(empresa.NomeFantasia) ? empresa.RazaoSocial : empresa.NomeFantasia;
 
-        using var req = new HttpRequestMessage(HttpMethod.Post, "/tenants");
+        using var req = new HttpRequestMessage(HttpMethod.Post, "/v1/tenants");
         req.Headers.Add("X-Admin-Key", _options.AdminApiKey);
         req.Content = JsonContent.Create(new { name = $"{tenantName} (ERP #{empresa.Id})" });
 
@@ -596,7 +598,8 @@ public class MarketplaceIntegracaoService : IMarketplaceIntegracaoService
         var config = await ObterConfigEmpresaAsync(empresaId, ct)
             ?? throw new InvalidOperationException("Esta empresa ainda não possui um Tenant configurado na api_integracoes.");
 
-        using var req = new HttpRequestMessage(method, path);
+        var apiPath = path.StartsWith("/v1/", StringComparison.OrdinalIgnoreCase) ? path : $"/v1{path}";
+        using var req = new HttpRequestMessage(method, apiPath);
         req.Headers.Add("X-Api-Key", config.ApiKey);
 
         if (body != null)

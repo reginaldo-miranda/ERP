@@ -4,6 +4,7 @@
 @using ERP.Domain.Core.Entities.Marketplaces
 @using ERP.Domain.Core.Enums
 @using ERP.Web.Components.Pages.Marketplaces
+@using ERP.Web.Components.Shared
 @using MediatR
 @using Microsoft.EntityFrameworkCore
 @inject IMediator Mediator
@@ -129,8 +130,21 @@
                                 </MudChip>
                             </MudTd>
                             <MudTd Class="font-weight-bold">
-                                @(string.IsNullOrWhiteSpace(context.ProdutoCodigo) ? "" : $"[{context.ProdutoCodigo}] ")
-                                @context.Descricao
+                                <div class="d-flex align-center justify-space-between gap-1"
+                                     @oncontextmenu="@(() => AbrirDetalhesProdutoAsync(context.TipoItem == TipoItemVenda.Produto ? context.ProdutoId : null))"
+                                     @oncontextmenu:preventDefault="true">
+                                    <span>
+                                        @(string.IsNullOrWhiteSpace(context.ProdutoCodigo) ? "" : $"[{context.ProdutoCodigo}] ")
+                                        @context.Descricao
+                                    </span>
+                                    @if (context.TipoItem == TipoItemVenda.Produto && context.ProdutoId.HasValue)
+                                    {
+                                        <MudTooltip Text="Detalhes do produto (ou clique direito)">
+                                            <MudIconButton Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Color="Color.Default"
+                                                           OnClick="@(() => AbrirDetalhesProdutoAsync(context.ProdutoId))" />
+                                        </MudTooltip>
+                                    }
+                                </div>
                             </MudTd>
                             <MudTd Class="text-right">@context.Quantidade.ToString("N2")</MudTd>
                             <MudTd Class="text-right">@context.PrecoUnitario.ToString("C2")</MudTd>
@@ -223,6 +237,9 @@
         <MudButton StartIcon="@Icons.Material.Filled.PictureAsPdf" Color="Color.Default" OnClick="BaixarPdf">
             Imprimir PDF
         </MudButton>
+        <MudButton StartIcon="@Icons.Material.Filled.Print" Color="Color.Secondary" OnClick="AbrirCupom">
+            Imprimir Cupom
+        </MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Fechar">Fechar</MudButton>
     </DialogActions>
 </MudDialog>
@@ -269,12 +286,21 @@
         {
             var pdfBytes = await Mediator.Send(new GerarPedidoVendaPdfQuery(PedidoVendaId));
             string base64 = Convert.ToBase64String(pdfBytes);
-            await JS.InvokeVoidAsync("open", $"data:application/pdf;base64,{base64}", "_blank");
+            await JS.InvokeVoidAsync("openPdfFromBase64", base64, $"PedidoVenda_{PedidoVendaId}.pdf");
         }
         catch (Exception ex)
         {
             Snackbar.Add($"Erro ao gerar PDF: {ex.Message}", Severity.Error);
         }
+    }
+
+    private async Task AbrirCupom()
+    {
+        var parameters = new DialogParameters<VendaCupomDialog>
+        {
+            { x => x.PedidoVendaId, PedidoVendaId }
+        };
+        await DialogService.ShowAsync<VendaCupomDialog>("Cupom Pedido", parameters, new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
     }
 
     private async Task AbrirEnviarRastreioAsync()
@@ -289,6 +315,19 @@
             { x => x.Channel, _marketplaceInfo.Channel }
         };
         await DialogService.ShowAsync<EnviarRastreioDialog>("Enviar Rastreio", parameters);
+    }
+
+    private async Task AbrirDetalhesProdutoAsync(int? produtoId)
+    {
+        if (!produtoId.HasValue) return;
+        var parameters = new DialogParameters<ProdutoDetalhesDialog>
+        {
+            { x => x.ProdutoId, produtoId.Value },
+            { x => x.MostrarCusto, true },
+            { x => x.MostrarBotaoAdicionar, false }
+        };
+        await DialogService.ShowAsync<ProdutoDetalhesDialog>("Detalhes do Produto", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true });
     }
 
     private void Fechar() => MudDialog.Close();

@@ -2,6 +2,7 @@
 @using ERP.Application.Vendas.DTOs
 @using ERP.Domain.Core.Entities.Estoque
 @using ERP.Domain.Core.Entities.Financeiro
+@using ERP.Domain.Core.Enums
 @using Microsoft.EntityFrameworkCore
 @inject IApplicationDbContext Context
 @inject ISnackbar Snackbar
@@ -64,6 +65,15 @@
                 </MudItem>
 
                 <MudItem xs="12">
+                    <MudSelect T="ModeloDocumentoFiscal?" Label="Documento Fiscal ao Concluir" @bind-Value="_modeloFiscal" Dense="true" Variant="Variant.Outlined"
+                               HelperText="Opcional: emita NF-e ou NFC-e automaticamente após faturar">
+                        <MudSelectItem T="ModeloDocumentoFiscal?" Value="@((ModeloDocumentoFiscal?)null)">Não emitir agora</MudSelectItem>
+                        <MudSelectItem T="ModeloDocumentoFiscal?" Value="@((ModeloDocumentoFiscal?)ModeloDocumentoFiscal.NFe)">Emitir NF-e (Modelo 55)</MudSelectItem>
+                        <MudSelectItem T="ModeloDocumentoFiscal?" Value="@((ModeloDocumentoFiscal?)ModeloDocumentoFiscal.NFCe)">Emitir NFC-e (Modelo 65)</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+
+                <MudItem xs="12">
                     <MudTextField @bind-Value="_observacao" Label="Observações do Faturamento" Lines="2" Variant="Variant.Outlined" />
                 </MudItem>
 
@@ -93,6 +103,8 @@
 </MudDialog>
 
 @code {
+    public record FaturarPedidoResultado(FaturarPedidoDto Dto, ModeloDocumentoFiscal? ModeloFiscal);
+
     [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = null!;
     [Parameter] public int PedidoVendaId { get; set; }
     [Parameter] public string PedidoNumero { get; set; } = string.Empty;
@@ -110,6 +122,7 @@
     private int _numeroParcelas = 1;
     private int _intervaloDias = 30;
     private int _diasPrimeiroVencimento = 0;
+    private ModeloDocumentoFiscal? _modeloFiscal;
     private string? _observacao;
 
     private List<Deposito> _depositos = new();
@@ -163,7 +176,7 @@
             _observacao
         );
 
-        MudDialog.Close(DialogResult.Ok(dto));
+        MudDialog.Close(DialogResult.Ok(new FaturarPedidoResultado(dto, _modeloFiscal)));
     }
 
     private void Cancelar() => MudDialog.Cancel();
