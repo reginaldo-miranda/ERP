@@ -1,9 +1,12 @@
 @using System.Globalization
 @using ERP.Application.Fiscal.Commands
+@using ERP.Application.Fiscal.Queries
 @using ERP.Application.Vendas.Queries
 @using ERP.Domain.Core.Enums
+@using ERP.Web.Components.Pages.Fiscal
 @using MediatR
 @inject IMediator Mediator
+@inject IDialogService DialogService
 @inject ISnackbar Snackbar
 @inject IJSRuntime JS
 
@@ -339,8 +342,8 @@
                 @if (_cupom.NotaFiscalModelo == ModeloDocumentoFiscal.NFe && (_cupom.NotaFiscalStatus == StatusNotaFiscal.Autorizada || _cupom.NotaFiscalStatus == StatusNotaFiscal.Assinada))
                 {
                     <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success"
-                               StartIcon="@Icons.Material.Filled.ReceiptLong"
-                               Href="@($"/api/notas-fiscais/{nfId}/danfe")" Target="_blank">DANFE (PDF)</MudButton>
+                               StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                               OnClick="@(() => BaixarDanfeA4(nfId))">DANFE (A4 PDF)</MudButton>
                 }
                 else if (_cupom.NotaFiscalStatus == StatusNotaFiscal.Rejeitada && _cupom.NotaFiscalModelo.HasValue)
                 {
@@ -436,6 +439,28 @@
             {
                 Snackbar.Add($"{nomeDoc} autorizada! {res.Mensagem}", Severity.Success);
             }
+            else if (res.CodigoErro == "DESTINATARIO_INCOMPLETO" && res.ClienteId.HasValue)
+            {
+                _emitindo = false;
+                _modeloEmProcessamento = null;
+                StateHasChanged();
+
+                var cliParams = new DialogParameters<CompletarClienteFiscalDialog>
+                {
+                    { x => x.ClienteId, res.ClienteId.Value },
+                    { x => x.PedidoVendaId, _cupom.Id },
+                    { x => x.CamposFaltantes, res.CamposFaltantes }
+                };
+                var cliDialog = await DialogService.ShowAsync<CompletarClienteFiscalDialog>(
+                    "Completar Cadastro para NF-e", cliParams, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+                var cliResult = await cliDialog.Result;
+                if (cliResult is { Canceled: false, Data: true })
+                {
+                    await EmitirNota(modelo);
+                    return;
+                }
+                _erroEmissao = res.Mensagem;
+            }
             else
             {
                 _erroEmissao = $"{nomeDoc} não autorizada: {res.Mensagem}";
@@ -461,6 +486,20 @@
     {
         var titulo = _cupom != null ? $"Cupom {_cupom.Numero}" : "Cupom";
         await JS.InvokeVoidAsync("printCupomElement", "cupom-venda-print", titulo);
+    }
+
+    private async Task BaixarDanfeA4(int notaFiscalId)
+    {
+        try
+        {
+            var pdfBytes = await Mediator.Send(new GerarDanfePdfQuery(notaFiscalId));
+            var base64 = Convert.ToBase64String(pdfBytes);
+            await JS.InvokeVoidAsync("openPdfFromBase64", base64, $"DANFE_NF_{notaFiscalId}.pdf");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao gerar DANFE A4: {ex.Message}", Severity.Error);
+        }
     }
 
     private static string NomeDocumento(ModeloDocumentoFiscal? modelo) =>

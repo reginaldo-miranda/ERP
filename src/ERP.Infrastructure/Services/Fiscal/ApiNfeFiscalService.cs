@@ -207,6 +207,24 @@ public class ApiNfeFiscalService : IFiscalService
 
             if (!response.IsSuccessStatusCode)
             {
+                if (response.StatusCode == System.Net.HttpStatusCode.UnprocessableEntity)
+                {
+                    var (codigoErro, camposFaltantes) = TryExtractValidationDetails(rawJson);
+                    if (!string.IsNullOrWhiteSpace(codigoErro))
+                    {
+                        return new EmissaoFiscalResultDto
+                        {
+                            Sucesso = false,
+                            Mensagem = errMsg,
+                            MotivoStatus = errMsg,
+                            NotaFiscalId = notaFiscal.Id,
+                            CodigoErro = codigoErro,
+                            ClienteId = notaFiscal.ClienteId,
+                            CamposFaltantes = camposFaltantes
+                        };
+                    }
+                }
+
                 notaFiscal.Status = StatusNotaFiscal.Rejeitada;
                 notaFiscal.MotivoStatusSefaz = errMsg;
                 await _context.SaveChangesAsync(cancellationToken);
@@ -864,9 +882,15 @@ public class ApiNfeFiscalService : IFiscalService
             inscricaoEstadual = OnlyDigits(nf.DestinatarioInscricaoEstadual),
             endereco = new
             {
-                logradouro = nf.DestinatarioLogradouro ?? "Nao Informado",
-                numero = nf.DestinatarioNumero ?? "SN",
-                bairro = nf.DestinatarioBairro ?? "Centro",
+                logradouro = isNfce
+                    ? (nf.DestinatarioLogradouro ?? "Nao Informado")
+                    : (string.IsNullOrWhiteSpace(nf.DestinatarioLogradouro) ? null : nf.DestinatarioLogradouro.Trim()),
+                numero = isNfce
+                    ? (nf.DestinatarioNumero ?? "SN")
+                    : (string.IsNullOrWhiteSpace(nf.DestinatarioNumero) ? null : nf.DestinatarioNumero.Trim()),
+                bairro = isNfce
+                    ? (nf.DestinatarioBairro ?? "Centro")
+                    : (string.IsNullOrWhiteSpace(nf.DestinatarioBairro) ? null : nf.DestinatarioBairro.Trim()),
                 ibge = OnlyDigits(nf.DestinatarioCodigoIbgeMunicipio),
                 cidade = nf.DestinatarioMunicipio ?? "",
                 uf = nf.DestinatarioUf,
@@ -887,6 +911,34 @@ public class ApiNfeFiscalService : IFiscalService
         }
         catch { }
         return null;
+    }
+
+    private static (string? Codigo, List<CampoFaltanteFiscalDto> Campos) TryExtractValidationDetails(string json)
+    {
+        var campos = new List<CampoFaltanteFiscalDto>();
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            string? codigo = root.TryGetProperty("codigo", out var codProp) ? codProp.GetString() : null;
+            if (root.TryGetProperty("camposFaltantes", out var arr) && arr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in arr.EnumerateArray())
+                {
+                    var campo = item.TryGetProperty("campo", out var c) ? c.GetString() ?? "" : "";
+                    var label = item.TryGetProperty("label", out var l) ? l.GetString() ?? campo : campo;
+                    if (!string.IsNullOrWhiteSpace(label))
+                    {
+                        campos.Add(new CampoFaltanteFiscalDto(campo, label));
+                    }
+                }
+            }
+            return (codigo, campos);
+        }
+        catch
+        {
+            return (null, campos);
+        }
     }
 
     private static bool EhRejeicaoDuplicidade(ApiNfeDocumentoDto doc)

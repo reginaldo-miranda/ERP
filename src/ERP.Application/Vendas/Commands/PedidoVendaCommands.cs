@@ -105,8 +105,10 @@ public class PedidoVendaCommandsHandler :
         if (pedido == null)
             throw new KeyNotFoundException($"Pedido de venda com ID {request.Id} não encontrado.");
 
-        if (pedido.Status != StatusPedidoVenda.Pendente)
-            throw new InvalidOperationException($"Apenas pedidos pendentes podem ser editados. Status atual: '{pedido.Status}'.");
+        if (pedido.Status != StatusPedidoVenda.Pendente
+            && pedido.Status != StatusPedidoVenda.Aprovado
+            && pedido.Status != StatusPedidoVenda.AguardandoCorrecao)
+            throw new InvalidOperationException($"Apenas pedidos pendentes, aprovados ou aguardando correção podem ser editados. Status atual: '{pedido.Status}'.");
 
         var cliente = await _context.Clientes.FirstOrDefaultAsync(c => c.Id == dto.ClienteId, cancellationToken);
         if (cliente == null)
@@ -318,8 +320,8 @@ public class PedidoVendaCommandsHandler :
         if (pedido == null)
             throw new KeyNotFoundException($"Pedido de venda com ID {dto.PedidoVendaId} não encontrado.");
 
-        if (pedido.Status != StatusPedidoVenda.Aprovado)
-            throw new InvalidOperationException($"Apenas pedidos com status 'Aprovado' podem ser faturados. Status atual: '{pedido.Status}'.");
+        if (pedido.Status != StatusPedidoVenda.Aprovado && pedido.Status != StatusPedidoVenda.AguardandoCorrecao)
+            throw new InvalidOperationException($"Apenas pedidos com status 'Aprovado' ou 'Aguardando Correção' podem ser faturados. Status atual: '{pedido.Status}'.");
 
         // Aplica ajustes de pagamento se informados na tela de faturamento
         if (dto.DepositoId.HasValue) pedido.DepositoId = dto.DepositoId.Value;
@@ -544,5 +546,31 @@ public class PedidoVendaCommandsHandler :
             SubTotal = calculo.SubTotal,
             CustoUnitario = 0m
         };
+    }
+}
+
+public record MarcarPedidoAguardandoCorrecaoCommand(int PedidoVendaId) : IRequest<Unit>;
+
+public class MarcarPedidoAguardandoCorrecaoCommandHandler : IRequestHandler<MarcarPedidoAguardandoCorrecaoCommand, Unit>
+{
+    private readonly IApplicationDbContext _context;
+
+    public MarcarPedidoAguardandoCorrecaoCommandHandler(IApplicationDbContext context)
+    {
+        _context = context;
+    }
+
+    public async Task<Unit> Handle(MarcarPedidoAguardandoCorrecaoCommand request, CancellationToken cancellationToken)
+    {
+        var pedido = await _context.PedidosVenda
+            .FirstOrDefaultAsync(p => p.Id == request.PedidoVendaId, cancellationToken);
+
+        if (pedido != null && pedido.Status == StatusPedidoVenda.Aprovado)
+        {
+            pedido.Status = StatusPedidoVenda.AguardandoCorrecao;
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+
+        return Unit.Value;
     }
 }

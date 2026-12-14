@@ -1,5 +1,6 @@
 @using System.Globalization
 @using ERP.Application.Fiscal.Commands
+@using ERP.Application.Fiscal.Queries
 @using ERP.Application.Pdv.DTOs
 @using ERP.Application.Pdv.Queries
 @using ERP.Domain.Core.Enums
@@ -324,8 +325,8 @@
                 @if (_venda.NotaFiscalModelo == ModeloDocumentoFiscal.NFe && (_venda.NotaFiscalStatus == StatusNotaFiscal.Autorizada || _venda.NotaFiscalStatus == StatusNotaFiscal.Assinada))
                 {
                     <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success"
-                               StartIcon="@Icons.Material.Filled.ReceiptLong"
-                               Href="@($"/api/notas-fiscais/{nfId}/danfe")" Target="_blank">DANFE (PDF)</MudButton>
+                               StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                               OnClick="@(() => BaixarDanfeA4(nfId))">DANFE (A4 PDF)</MudButton>
                 }
                 else if (_venda.NotaFiscalStatus == StatusNotaFiscal.Rejeitada && _venda.NotaFiscalModelo.HasValue)
                 {
@@ -435,6 +436,20 @@
     {
         var titulo = _venda != null ? $"Cupom {_venda.Numero}" : "Cupom";
         await JS.InvokeVoidAsync("printCupomElement", "cupom-fiscal-print", titulo);
+    }
+
+    private async Task BaixarDanfeA4(int notaFiscalId)
+    {
+        try
+        {
+            var pdfBytes = await Mediator.Send(new GerarDanfePdfQuery(notaFiscalId));
+            var base64 = Convert.ToBase64String(pdfBytes);
+            await JS.InvokeVoidAsync("openPdfFromBase64", base64, $"DANFE_NF_{notaFiscalId}.pdf");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao gerar DANFE A4: {ex.Message}", Severity.Error);
+        }
     }
 
     private static string NomeDocumento(ModeloDocumentoFiscal? modelo) =>

@@ -352,6 +352,8 @@ public class CartaCorrecaoDto
 
 #region DTOs de Operações Fiscais
 
+public record CampoFaltanteFiscalDto(string Campo, string Label);
+
 public class EmissaoFiscalResultDto
 {
     public bool Sucesso { get; set; }
@@ -363,6 +365,9 @@ public class EmissaoFiscalResultDto
     public string MotivoStatus { get; set; } = string.Empty;
     public string? XmlEnvio { get; set; }
     public string? XmlRetorno { get; set; }
+    public string? CodigoErro { get; set; }
+    public int? ClienteId { get; set; }
+    public List<CampoFaltanteFiscalDto> CamposFaltantes { get; set; } = new();
 }
 
 public class CancelamentoFiscalResultDto

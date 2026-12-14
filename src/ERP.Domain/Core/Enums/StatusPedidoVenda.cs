@@ -8,5 +8,6 @@ public enum StatusPedidoVenda
     Pendente = 1,
     Aprovado = 2,
     Faturado = 3,
-    Cancelado = 4
+    Cancelado = 4,
+    AguardandoCorrecao = 5
 }

@@ -426,7 +426,15 @@ public class EmitirNotaFiscalCommandHandler : IRequestHandler<EmitirNotaFiscalCo
         // 5. Transmitir e Homologar se solicitado
         if (request.TransmitirImediatamente)
         {
-            return await _fiscalService.TransmitirNotaFiscalAsync(notaFiscal, cancellationToken);
+            var result = await _fiscalService.TransmitirNotaFiscalAsync(notaFiscal, cancellationToken);
+            if (!result.Sucesso && result.CodigoErro == "DESTINATARIO_INCOMPLETO")
+            {
+                _context.NotasFiscais.Remove(notaFiscal);
+                await _context.SaveChangesAsync(cancellationToken);
+                result.NotaFiscalId = 0;
+                result.ClienteId ??= clienteId;
+            }
+            return result;
         }
 
         return new EmissaoFiscalResultDto

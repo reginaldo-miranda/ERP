@@ -1,12 +1,14 @@
 @page "/vendas/pedidos"
 @using ERP.Application.Common.Interfaces
 @using ERP.Application.Fiscal.Commands
+@using ERP.Application.Fiscal.Queries
 @using ERP.Application.Vendas.Commands
 @using ERP.Application.Vendas.DTOs
 @using ERP.Application.Vendas.Queries
 @using ERP.Domain.Core.Entities.Cadastros
 @using ERP.Domain.Core.Entities.Estoque
 @using ERP.Domain.Core.Enums
+@using ERP.Web.Components.Pages.Fiscal
 @using MediatR
 @using Microsoft.EntityFrameworkCore
 @inject IMediator Mediator
@@ -105,6 +107,7 @@
                 <MudSelect T="StatusPedidoVenda?" Label="Status" @bind-Value="_statusFiltro" Clearable="true" SelectedValuesChanged="CarregarPedidos" Variant="Variant.Outlined" Margin="Margin.Dense">
                     <MudSelectItem T="StatusPedidoVenda?" Value="@((StatusPedidoVenda?)StatusPedidoVenda.Pendente)">Pendente</MudSelectItem>
                     <MudSelectItem T="StatusPedidoVenda?" Value="@((StatusPedidoVenda?)StatusPedidoVenda.Aprovado)">Aprovado</MudSelectItem>
+                    <MudSelectItem T="StatusPedidoVenda?" Value="@((StatusPedidoVenda?)StatusPedidoVenda.AguardandoCorrecao)">Aguardando Correção</MudSelectItem>
                     <MudSelectItem T="StatusPedidoVenda?" Value="@((StatusPedidoVenda?)StatusPedidoVenda.Faturado)">Faturado</MudSelectItem>
                     <MudSelectItem T="StatusPedidoVenda?" Value="@((StatusPedidoVenda?)StatusPedidoVenda.Cancelado)">Cancelado</MudSelectItem>
                 </MudSelect>
@@ -196,6 +199,9 @@
                         case StatusPedidoVenda.Aprovado:
                             <MudChip T="string" Color="Color.Info" Size="Size.Small" Variant="Variant.Filled">Aprovado</MudChip>
                             break;
+                        case StatusPedidoVenda.AguardandoCorrecao:
+                            <MudChip T="string" Color="Color.Warning" Size="Size.Small" Variant="Variant.Filled">Aguardando Correção</MudChip>
+                            break;
                         case StatusPedidoVenda.Faturado:
                             <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Filled">Faturado</MudChip>
                             break;
@@ -228,10 +234,13 @@
                                 Cancelar Pedido
                             </MudMenuItem>
                         }
-                        else if (context.Status == StatusPedidoVenda.Aprovado)
+                        else if (context.Status == StatusPedidoVenda.Aprovado || context.Status == StatusPedidoVenda.AguardandoCorrecao)
                         {
+                            <MudMenuItem Icon="@Icons.Material.Filled.Edit" OnClick="@(() => EditarPedido(context))">
+                                Editar Pedido
+                            </MudMenuItem>
                             <MudMenuItem Icon="@Icons.Material.Filled.Receipt" Color="Color.Success" OnClick="@(() => AbrirModalFaturar(context))">
-                                Faturar Pedido (Baixar Estoque)
+                                @(context.Status == StatusPedidoVenda.AguardandoCorrecao ? "Faturar / Tentar Emitir Nota" : "Faturar Pedido (Baixar Estoque)")
                             </MudMenuItem>
                             <MudMenuItem Icon="@Icons.Material.Filled.Cancel" Color="Color.Error" OnClick="@(() => CancelarPedido(context))">
                                 Cancelar Pedido
@@ -249,8 +258,8 @@
                                 }
                                 else
                                 {
-                                    <MudMenuItem Icon="@Icons.Material.Filled.Print" Color="Color.Success" Href="@($"/api/notas-fiscais/{nota.Id}/danfe")" Target="_blank">
-                                        Imprimir DANFE
+                                    <MudMenuItem Icon="@Icons.Material.Filled.PictureAsPdf" Color="Color.Success" OnClick="@(() => BaixarDanfeA4(nota.Id))">
+                                        Imprimir DANFE (A4)
                                     </MudMenuItem>
                                 }
                             }
@@ -489,12 +498,14 @@
         {
             try
             {
-                var fatId = await Mediator.Send(new FaturarPedidoVendaCommand(res.Dto));
-                Snackbar.Add($"Pedido {item.Numero} faturado com sucesso! Baixa de estoque e títulos gerados.", Severity.Success);
-
                 if (res.ModeloFiscal.HasValue)
                 {
-                    await EmitirDocumentoFiscalAsync(item.Id, item.Numero, res.ModeloFiscal.Value);
+                    await EmitirDocumentoFiscalAsync(item.Id, item.Numero, res.ModeloFiscal.Value, faturarAposSucesso: res.Dto);
+                }
+                else
+                {
+                    await Mediator.Send(new FaturarPedidoVendaCommand(res.Dto));
+                    Snackbar.Add($"Pedido {item.Numero} faturado com sucesso! Baixa de estoque e títulos gerados.", Severity.Success);
                 }
 
                 await CarregarPedidos();
@@ -506,7 +517,7 @@
         }
     }
 
-    private async Task EmitirDocumentoFiscalAsync(int pedidoVendaId, string pedidoNumero, ModeloDocumentoFiscal modelo)
+    private async Task EmitirDocumentoFiscalAsync(int pedidoVendaId, string pedidoNumero, ModeloDocumentoFiscal modelo, FaturarPedidoDto? faturarAposSucesso = null)
     {
         var nomeDoc = modelo == ModeloDocumentoFiscal.NFCe ? "NFC-e" : "NF-e";
         _carregando = true;
@@ -523,7 +534,16 @@
 
             if (fiscalResult.Sucesso)
             {
-                Snackbar.Add($"{nomeDoc} do pedido {pedidoNumero} emitida com sucesso!", Severity.Success);
+                if (faturarAposSucesso != null)
+                {
+                    await Mediator.Send(new FaturarPedidoVendaCommand(faturarAposSucesso));
+                    Snackbar.Add($"Pedido {pedidoNumero} faturado e {nomeDoc} autorizada! Baixa de estoque e títulos gerados.", Severity.Success);
+                }
+                else
+                {
+                    Snackbar.Add($"{nomeDoc} do pedido {pedidoNumero} emitida com sucesso!", Severity.Success);
+                }
+
                 if (modelo == ModeloDocumentoFiscal.NFCe)
                 {
                     await CarregarPedidos();
@@ -532,15 +552,22 @@
                 }
                 else if (fiscalResult.NotaFiscalId > 0)
                 {
-                    var imprimir = await DialogService.ShowMessageBoxAsync(
+                    var escolha = await DialogService.ShowMessageBoxAsync(
                         $"{nomeDoc} Autorizada",
-                        $"Pedido {pedidoNumero} autorizado com sucesso.\nChave de acesso: {fiscalResult.ChaveAcesso}",
-                        yesText: $"Imprimir {nomeDoc}",
-                        cancelText: "OK");
+                        $"Pedido {pedidoNumero} autorizado com sucesso.\nChave de acesso: {fiscalResult.ChaveAcesso}\n\nEscolha como deseja imprimir:",
+                        yesText: "Imprimir DANFE (A4)",
+                        noText: "Imprimir no Cupom",
+                        cancelText: "Fechar");
 
-                    if (imprimir == true)
+                    if (escolha == true)
                     {
-                        await JS.InvokeVoidAsync("openUrlOrDownload", $"/api/notas-fiscais/{fiscalResult.NotaFiscalId}/danfe", $"DANFE_NF_{fiscalResult.NotaFiscalId}.pdf");
+                        await BaixarDanfeA4(fiscalResult.NotaFiscalId);
+                    }
+                    else if (escolha == false)
+                    {
+                        await CarregarPedidos();
+                        await AbrirCupom(pedidoVendaId, autoImprimir: true);
+                        return;
                     }
                 }
                 else
@@ -553,13 +580,45 @@
 
                 await CarregarPedidos();
             }
+            else if (fiscalResult.CodigoErro == "DESTINATARIO_INCOMPLETO" && fiscalResult.ClienteId.HasValue)
+            {
+                if (faturarAposSucesso != null)
+                {
+                    await Mediator.Send(new MarcarPedidoAguardandoCorrecaoCommand(pedidoVendaId));
+                }
+
+                _carregando = false;
+                StateHasChanged();
+                var cliParams = new DialogParameters<CompletarClienteFiscalDialog>
+                {
+                    { x => x.ClienteId, fiscalResult.ClienteId.Value },
+                    { x => x.PedidoVendaId, pedidoVendaId },
+                    { x => x.CamposFaltantes, fiscalResult.CamposFaltantes }
+                };
+                var cliDialog = await DialogService.ShowAsync<CompletarClienteFiscalDialog>(
+                    "Completar Cadastro para NF-e", cliParams, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+                var cliResult = await cliDialog.Result;
+                if (cliResult is { Canceled: false, Data: true })
+                {
+                    await EmitirDocumentoFiscalAsync(pedidoVendaId, pedidoNumero, modelo, faturarAposSucesso);
+                    return;
+                }
+            }
             else
             {
+                if (faturarAposSucesso != null)
+                {
+                    await Mediator.Send(new MarcarPedidoAguardandoCorrecaoCommand(pedidoVendaId));
+                }
+
                 var motivo = string.IsNullOrWhiteSpace(fiscalResult.MotivoStatus) ? fiscalResult.Mensagem : fiscalResult.MotivoStatus;
+                var avisoCorrecao = faturarAposSucesso != null
+                    ? "\n\nO pedido foi colocado em 'Aguardando Correção' (estoque e financeiro NÃO foram baixados)."
+                    : "";
                 Snackbar.Add($"Não foi possível autorizar a {nomeDoc} do pedido {pedidoNumero}: {motivo}", Severity.Warning);
                 await DialogService.ShowMessageBoxAsync(
                     $"Retorno {nomeDoc} - Pedido {pedidoNumero}",
-                    $"Não foi possível autorizar:\n{motivo}",
+                    $"Não foi possível autorizar:\n{motivo}{avisoCorrecao}",
                     yesText: "Entendi");
             }
         }
@@ -616,6 +675,20 @@
         catch (Exception ex)
         {
             Snackbar.Add($"Erro ao gerar PDF: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task BaixarDanfeA4(int notaFiscalId)
+    {
+        try
+        {
+            var pdfBytes = await Mediator.Send(new GerarDanfePdfQuery(notaFiscalId));
+            string base64 = Convert.ToBase64String(pdfBytes);
+            await JS.InvokeVoidAsync("openPdfFromBase64", base64, $"DANFE_NF_{notaFiscalId}.pdf");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao gerar DANFE A4: {ex.Message}", Severity.Error);
         }
     }
 

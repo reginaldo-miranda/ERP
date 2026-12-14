@@ -1,6 +1,7 @@
 @using ERP.Application.Common.Interfaces
 @using ERP.Application.Fiscal.Commands
 @using ERP.Application.Fiscal.DTOs
+@using ERP.Application.Fiscal.Queries
 @using ERP.Domain.Core.Entities.Cadastros
 @using ERP.Domain.Core.Entities.Vendas
 @using ERP.Domain.Core.Enums
@@ -368,7 +369,9 @@
 
                     if (imprimir == true)
                     {
-                        await JS.InvokeVoidAsync("open", $"/api/notas-fiscais/{resultado.NotaFiscalId}/danfe", "_blank");
+                        var pdfBytes = await Mediator.Send(new GerarDanfePdfQuery(resultado.NotaFiscalId));
+                        var base64 = Convert.ToBase64String(pdfBytes);
+                        await JS.InvokeVoidAsync("openPdfFromBase64", base64, $"DANFE_NF_{resultado.NotaFiscalId}.pdf");
                     }
                 }
                 MudDialog.Close(DialogResult.Ok(resultado));

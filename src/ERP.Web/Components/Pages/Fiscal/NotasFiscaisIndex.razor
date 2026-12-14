@@ -240,13 +240,13 @@
                             <MudMenuItem Icon="@Icons.Material.Filled.Sync" OnClick="@(() => RetentarContingencia(context))">
                                 Retentar Contingência
                             </MudMenuItem>
-                            <MudMenuItem Icon="@Icons.Material.Filled.Print" Href="@($"/api/notas-fiscais/{context.Id}/danfe")" Target="_blank">
+                            <MudMenuItem Icon="@Icons.Material.Filled.Print" OnClick="@(() => BaixarDanfe(context.Id))">
                                 Imprimir DANFE
                             </MudMenuItem>
                         }
                         @if (context.Status == StatusNotaFiscal.Autorizada)
                         {
-                            <MudMenuItem Icon="@Icons.Material.Filled.Print" Href="@($"/api/notas-fiscais/{context.Id}/danfe")" Target="_blank">
+                            <MudMenuItem Icon="@Icons.Material.Filled.Print" OnClick="@(() => BaixarDanfe(context.Id))">
                                 Imprimir DANFE
                             </MudMenuItem>
                             <MudMenuItem Icon="@Icons.Material.Filled.Code" Href="@($"/api/notas-fiscais/{context.Id}/xml")" Target="_blank">
@@ -410,6 +410,20 @@
         catch (Exception ex)
         {
             Snackbar.Add($"Erro ao retentar contingência: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task BaixarDanfe(int notaFiscalId)
+    {
+        try
+        {
+            var pdfBytes = await Mediator.Send(new GerarDanfePdfQuery(notaFiscalId));
+            var base64 = Convert.ToBase64String(pdfBytes);
+            await JS.InvokeVoidAsync("openPdfFromBase64", base64, $"DANFE_NF_{notaFiscalId}.pdf");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao gerar DANFE: {ex.Message}", Severity.Error);
         }
     }
 }

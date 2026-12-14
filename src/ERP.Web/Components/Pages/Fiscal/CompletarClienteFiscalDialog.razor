@@ -1,0 +1,354 @@
+@using ERP.Application.Cadastros.Clientes.Commands
+@using ERP.Application.Cadastros.Clientes.DTOs
+@using ERP.Application.Cadastros.Clientes.Queries
+@using ERP.Application.Common.Interfaces
+@using ERP.Application.Fiscal.DTOs
+@using ERP.Application.Vendas.Commands
+@using ERP.Domain.Core.Entities.Cadastros
+@using ERP.Domain.Core.Enums
+@using MediatR
+@using Microsoft.EntityFrameworkCore
+@inject IMediator Mediator
+@inject ISnackbar Snackbar
+@inject ICepService CepService
+@inject IApplicationDbContext Context
+
+<MudDialog MaxWidth="MaxWidth.Medium" FullWidth="true">
+    <TitleContent>
+        <div class="d-flex align-center">
+            <MudIcon Icon="@Icons.Material.Filled.PersonSearch" Color="Color.Warning" Class="mr-2" />
+            <MudText Typo="Typo.h6">Ajustar ou Trocar Cliente para NF-e</MudText>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        @if (CamposFaltantes.Count > 0)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+                <div class="font-weight-bold mb-1">A SEFAZ / api_nfe exige os seguintes dados do destinatário para emitir NF-e (Modelo 55):</div>
+                <ul class="pl-4 mb-0">
+                    @foreach (var item in CamposFaltantes)
+                    {
+                        <li>@item.Label</li>
+                    }
+                </ul>
+            </MudAlert>
+        }
+
+        @if (_carregando)
+        {
+            <div class="d-flex justify-center pa-6">
+                <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+            </div>
+        }
+        else if (_cliente == null && !PedidoVendaId.HasValue)
+        {
+            <MudAlert Severity="Severity.Error">Não foi possível carregar o cadastro do cliente #@ClienteId.</MudAlert>
+        }
+        else
+        {
+            @if (PedidoVendaId.HasValue)
+            {
+                <MudTabs @bind-ActivePanelIndex="_tabIndex" Elevation="0" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pt-3">
+                    <MudTabPanel Text="Acertar Cadastro Atual" Icon="@Icons.Material.Filled.Edit">
+                        @RenderFormularioCliente()
+                    </MudTabPanel>
+                    <MudTabPanel Text="Trocar Cliente do Pedido" Icon="@Icons.Material.Filled.SwapHoriz">
+                        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                            Selecione outro cliente já cadastrado para vincular a este pedido e tentar emitir a NF-e novamente.
+                        </MudAlert>
+                        <MudAutocomplete T="Cliente"
+                                         Label="Buscar Novo Cliente (Nome ou CPF/CNPJ) *"
+                                         @bind-Value="_novoClienteSelecionado"
+                                         SearchFunc="BuscarClientesAsync"
+                                         ToStringFunc="@(c => c == null ? string.Empty : $"{c.Nome} ({c.CpfCnpj})")"
+                                         Variant="Variant.Outlined"
+                                         Dense="true"
+                                         Clearable="true"
+                                         ResetValueOnEmptyText="true" />
+                    </MudTabPanel>
+                </MudTabs>
+            }
+            else
+            {
+                @RenderFormularioCliente()
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Disabled="@_salvando" OnClick="@(() => MudDialog.Cancel())">Cancelar</MudButton>
+        @if (PedidoVendaId.HasValue && _tabIndex == 1)
+        {
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" StartIcon="@Icons.Material.Filled.SwapHoriz"
+                       Disabled="@(_carregando || _salvando || _novoClienteSelecionado == null)" OnClick="TrocarClienteERetornarAsync">
+                @if (_salvando)
+                {
+                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                    <span>Trocando...</span>
+                }
+                else
+                {
+                    <span>Trocar Cliente e Emitir NF-e</span>
+                }
+            </MudButton>
+        }
+        else
+        {
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" StartIcon="@Icons.Material.Filled.Save"
+                       Disabled="@(_carregando || _salvando || _cliente == null)" OnClick="SalvarERetornarAsync">
+                @if (_salvando)
+                {
+                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                    <span>Salvando...</span>
+                }
+                else
+                {
+                    <span>Salvar e Tentar Emitir NF-e</span>
+                }
+            </MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+    [Parameter] public int ClienteId { get; set; }
+    [Parameter] public int? PedidoVendaId { get; set; }
+    [Parameter] public List<CampoFaltanteFiscalDto> CamposFaltantes { get; set; } = new();
+
+    private int _tabIndex;
+    private bool _carregando = true;
+    private bool _salvando;
+    private ClienteDto? _cliente;
+    private string _nome = string.Empty;
+    private string _cpfCnpj = string.Empty;
+    private string? _inscricaoEstadual;
+    private CreateEnderecoRequest _endereco = new() { Principal = true };
+    private List<CreateEnderecoRequest> _outrosEnderecos = new();
+
+    private List<Cliente> _clientesDisponiveis = new();
+    private Cliente? _novoClienteSelecionado;
+
+    private RenderFragment RenderFormularioCliente() => __builder =>
+    {
+        if (_cliente == null)
+        {
+            <MudAlert Severity="Severity.Error">Não foi possível carregar o cadastro do cliente #@ClienteId.</MudAlert>
+            return;
+        }
+
+        <MudGrid Spacing="2">
+            <MudItem xs="12" md="7">
+                <MudTextField @bind-Value="_nome" Label="@(_cliente.TipoPessoa == TipoPessoa.Fisica ? "Nome Completo *" : "Razão Social *")" Variant="Variant.Outlined" Dense="true" Required="true" />
+            </MudItem>
+            <MudItem xs="12" md="5">
+                <MudTextField @bind-Value="_cpfCnpj" Label="CPF / CNPJ *" Variant="Variant.Outlined" Dense="true" Required="true" />
+            </MudItem>
+            <MudItem xs="12" md="4">
+                <MudTextField @bind-Value="_inscricaoEstadual" Label="Inscrição Estadual" Variant="Variant.Outlined" Dense="true" />
+            </MudItem>
+            <MudItem xs="12" md="4">
+                <MudTextField @bind-Value="_endereco.Cep" Label="CEP *" Variant="Variant.Outlined" Dense="true" Required="true"
+                              Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Search" OnAdornmentClick="BuscarCepAsync" />
+            </MudItem>
+            <MudItem xs="12" md="4">
+                <MudNumericField T="int?" @bind-Value="_endereco.CodigoIbge" Label="Código IBGE (7 dígitos) *" Variant="Variant.Outlined" Dense="true" Required="true" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="_endereco.Logradouro" Label="Logradouro (Rua/Av.) *" Variant="Variant.Outlined" Dense="true" Required="true" />
+            </MudItem>
+            <MudItem xs="12" md="2">
+                <MudTextField @bind-Value="_endereco.Numero" Label="Número *" Variant="Variant.Outlined" Dense="true" Required="true" />
+            </MudItem>
+            <MudItem xs="12" md="4">
+                <MudTextField @bind-Value="_endereco.Bairro" Label="Bairro *" Variant="Variant.Outlined" Dense="true" Required="true" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="_endereco.Cidade" Label="Cidade / Município *" Variant="Variant.Outlined" Dense="true" Required="true" />
+            </MudItem>
+            <MudItem xs="12" md="2">
+                <MudTextField @bind-Value="_endereco.Uf" Label="UF *" Variant="Variant.Outlined" Dense="true" MaxLength="2" Required="true" />
+            </MudItem>
+            <MudItem xs="12" md="4">
+                <MudTextField @bind-Value="_endereco.Complemento" Label="Complemento" Variant="Variant.Outlined" Dense="true" />
+            </MudItem>
+        </MudGrid>
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var res = await Mediator.Send(new GetClienteByIdQuery(ClienteId));
+            if (res.Sucesso && res.Dados != null)
+            {
+                _cliente = res.Dados;
+                _nome = _cliente.Nome;
+                _cpfCnpj = _cliente.CpfCnpj;
+                _inscricaoEstadual = _cliente.InscricaoEstadual;
+
+                var principal = _cliente.Enderecos.FirstOrDefault(e => e.Principal)
+                    ?? _cliente.Enderecos.FirstOrDefault();
+
+                if (principal != null)
+                {
+                    _endereco = new CreateEnderecoRequest
+                    {
+                        Logradouro = principal.Logradouro,
+                        Numero = principal.Numero,
+                        Complemento = principal.Complemento,
+                        Bairro = principal.Bairro,
+                        Cidade = principal.Cidade,
+                        Uf = principal.Uf,
+                        Cep = principal.Cep,
+                        CodigoIbge = principal.CodigoIbge,
+                        Principal = true
+                    };
+                    _outrosEnderecos = _cliente.Enderecos
+                        .Where(e => e != principal)
+                        .Select(e => new CreateEnderecoRequest
+                        {
+                            Logradouro = e.Logradouro,
+                            Numero = e.Numero,
+                            Complemento = e.Complemento,
+                            Bairro = e.Bairro,
+                            Cidade = e.Cidade,
+                            Uf = e.Uf,
+                            Cep = e.Cep,
+                            CodigoIbge = e.CodigoIbge,
+                            Principal = false
+                        }).ToList();
+                }
+            }
+
+            if (PedidoVendaId.HasValue)
+            {
+                _clientesDisponiveis = await Context.Clientes
+                    .AsNoTracking()
+                    .Where(c => c.Ativo && c.Id != ClienteId)
+                    .OrderBy(c => c.Nome)
+                    .ToListAsync();
+            }
+        }
+        finally
+        {
+            _carregando = false;
+        }
+    }
+
+    private Task<IEnumerable<Cliente>> BuscarClientesAsync(string value, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return Task.FromResult(_clientesDisponiveis.Take(30));
+
+        var termo = value.Trim();
+        var filtrados = _clientesDisponiveis
+            .Where(c => c.Nome.Contains(termo, StringComparison.OrdinalIgnoreCase)
+                     || (!string.IsNullOrWhiteSpace(c.CpfCnpj) && c.CpfCnpj.Contains(termo, StringComparison.OrdinalIgnoreCase)))
+            .Take(30);
+
+        return Task.FromResult(filtrados);
+    }
+
+    private async Task BuscarCepAsync()
+    {
+        var cepLimpo = new string((_endereco.Cep ?? string.Empty).Where(char.IsDigit).ToArray());
+        if (cepLimpo.Length != 8)
+        {
+            Snackbar.Add("Informe um CEP válido com 8 dígitos.", Severity.Warning);
+            return;
+        }
+
+        var resultado = await CepService.BuscarPorCepAsync(cepLimpo);
+        if (resultado != null)
+        {
+            _endereco.Logradouro = resultado.Logradouro;
+            _endereco.Bairro = resultado.Bairro;
+            _endereco.Cidade = resultado.Localidade;
+            _endereco.Uf = resultado.Uf;
+            if (int.TryParse(resultado.Ibge, out var ibge) && ibge > 0)
+            {
+                _endereco.CodigoIbge = ibge;
+            }
+            else
+            {
+                _endereco.CodigoIbge = await CepService.BuscarCodigoIbgeAsync(cepLimpo, _endereco.Cidade, _endereco.Uf);
+            }
+            StateHasChanged();
+        }
+        else
+        {
+            Snackbar.Add("CEP não encontrado.", Severity.Warning);
+        }
+    }
+
+    private async Task SalvarERetornarAsync()
+    {
+        if (_cliente == null) return;
+        _salvando = true;
+        try
+        {
+            var enderecos = new List<CreateEnderecoRequest> { _endereco };
+            enderecos.AddRange(_outrosEnderecos);
+
+            var res = await Mediator.Send(new UpdateClienteCommand(
+                _cliente.Id,
+                _nome.Trim(),
+                _cliente.TipoPessoa,
+                _cpfCnpj.Trim(),
+                _cliente.Email,
+                _cliente.Telefone,
+                _cliente.Celular,
+                _cliente.NomeFantasia,
+                _inscricaoEstadual?.Trim(),
+                _cliente.LimiteCredito,
+                _cliente.Observacoes,
+                _cliente.Ativo,
+                enderecos));
+
+            if (res.Sucesso)
+            {
+                Snackbar.Add("Cadastro do cliente atualizado! Reenviando NF-e...", Severity.Success);
+                MudDialog.Close(DialogResult.Ok(true));
+            }
+            else
+            {
+                Snackbar.Add(string.Join(", ", res.Erros), Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao salvar cliente: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _salvando = false;
+        }
+    }
+
+    private async Task TrocarClienteERetornarAsync()
+    {
+        if (!PedidoVendaId.HasValue || _novoClienteSelecionado == null) return;
+        _salvando = true;
+        try
+        {
+            var res = await Mediator.Send(new TrocarClientePedidoVendaCommand(PedidoVendaId.Value, _novoClienteSelecionado.Id));
+            if (res.Sucesso)
+            {
+                Snackbar.Add($"Cliente do pedido alterado para {_novoClienteSelecionado.Nome}! Reenviando NF-e...", Severity.Success);
+                MudDialog.Close(DialogResult.Ok(true));
+            }
+            else
+            {
+                Snackbar.Add(string.Join(", ", res.Erros), Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao trocar cliente: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _salvando = false;
+        }
+    }
+}

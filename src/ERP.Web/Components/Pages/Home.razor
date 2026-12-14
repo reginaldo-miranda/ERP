@@ -356,6 +356,8 @@
     private double[] _donutData = Array.Empty<double>();
     private string[] _donutLabels = Array.Empty<string>();
 
+    private readonly SemaphoreSlim _carregandoLock = new(1, 1);
+
     protected override async Task OnInitializedAsync()
     {
         await CarregarDados();
@@ -363,10 +365,21 @@
 
     private async Task CarregarDados()
     {
+        if (!await _carregandoLock.WaitAsync(0))
+            return;
+
         try
         {
             _carregando = true;
-            _dados = await Mediator.Send(new GetDashboardKpisQuery());
+            try
+            {
+                _dados = await Mediator.Send(new GetDashboardKpisQuery());
+            }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("second operation", StringComparison.OrdinalIgnoreCase))
+            {
+                await Task.Delay(180);
+                _dados = await Mediator.Send(new GetDashboardKpisQuery());
+            }
 
             if (_dados != null)
             {
@@ -390,6 +403,7 @@
         finally
         {
             _carregando = false;
+            _carregandoLock.Release();
         }
     }
 
