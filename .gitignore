@@ -78,3 +78,6 @@ appsettings.Local.json
 
 # Local .NET tools
 .dotnet-tools/
+
+# Local Caddy extra virtual hosts (may contain basic_auth hashes)
+caddy.d/

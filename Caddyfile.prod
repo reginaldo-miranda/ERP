@@ -28,3 +28,5 @@
 {$ERP_DOMAIN:erp.netuno.com.br} {
 	import rotas_sistema
 }
+
+import /etc/caddy/conf.d/*.caddy

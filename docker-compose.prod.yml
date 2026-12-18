@@ -116,6 +116,7 @@ services:
       ERP_DOMAIN: ${ERP_DOMAIN:-erp.netuno.com.br}
     volumes:
       - ./Caddyfile.prod:/etc/caddy/Caddyfile:ro
+      - ./caddy.d:/etc/caddy/conf.d:ro
       - caddy_data:/data
       - caddy_config:/config
 
