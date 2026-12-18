@@ -110,6 +110,20 @@
     private InputType _senhaInputType = InputType.Password;
     private string _senhaIcone = Icons.Material.Filled.VisibilityOff;
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        if (!string.IsNullOrWhiteSpace(ReturnUrl) && ReturnUrl.StartsWith('/') && !ReturnUrl.StartsWith("//"))
+        {
+            var auth = await AuthState.GetAuthenticationStateAsync();
+            if (auth.User.Identity?.IsAuthenticated == true)
+            {
+                Nav.NavigateTo(ReturnUrl);
+            }
+        }
+    }
+
     private void AlternarVisibilidadeSenha()
     {
         if (_mostrarSenha)

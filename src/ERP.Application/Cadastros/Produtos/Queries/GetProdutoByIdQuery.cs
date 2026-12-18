@@ -65,6 +65,11 @@ public class GetProdutoByIdQueryHandler : IRequestHandler<GetProdutoByIdQuery, R
             Cfop = p.Cfop,
             CodigoBarras = p.CodigoBarras,
             ImagemUrl = p.ImagemUrl,
+            Marca = p.Marca,
+            PesoGramas = p.PesoGramas,
+            AlturaCm = p.AlturaCm,
+            LarguraCm = p.LarguraCm,
+            ComprimentoCm = p.ComprimentoCm,
             Ativo = p.Ativo,
             Fornecedores = fornecedores
         });

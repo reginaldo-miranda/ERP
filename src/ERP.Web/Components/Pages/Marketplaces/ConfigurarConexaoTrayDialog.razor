@@ -1,0 +1,316 @@
+@using System.Text.Json
+@using ERP.Application.Marketplaces
+@using ERP.Application.Marketplaces.DTOs
+@inject IMarketplaceIntegracaoService MarketplaceService
+@inject ISnackbar Snackbar
+
+<MudDialog MaxWidth="MaxWidth.Small" FullWidth="true">
+    <TitleContent>
+        <div class="d-flex align-center">
+            <MudIcon Icon="@Icons.Material.Filled.Settings" Color="Color.Primary" Class="mr-2" />
+            <MudText Typo="Typo.h6">Configurar Conexão Tray</MudText>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        @if (_carregando)
+        {
+            <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-3" />
+        }
+
+        @if (!string.IsNullOrWhiteSpace(_avisoStatuses))
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">@_avisoStatuses</MudAlert>
+        }
+
+        <MudGrid>
+            <MudItem xs="12">
+                <MudTextField T="string" @bind-Value="_accountLabel" Label="Nome da Conta / Loja"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+            </MudItem>
+
+            <MudItem xs="12" sm="8">
+                <MudSelect T="int?" @bind-Value="_depositoId" Label="Depósito de Estoque e Baixa"
+                           Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var dep in _depositos)
+                    {
+                        <MudSelectItem T="int?" Value="@((int?)dep.Id)">
+                            @dep.Nome @(dep.Padrao ? "(Padrão)" : "")
+                        </MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+
+            <MudItem xs="12" sm="4">
+                <MudNumericField T="int" @bind-Value="_margemSeguranca" Label="Margem Segurança"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudTextField T="string" @bind-Value="_skuPrefix" Label="Prefixo de SKU (opcional)"
+                              Variant="Variant.Outlined" Margin="Margin.Dense"
+                              Placeholder="Ex: SAERP-" HelperText="Útil na loja de teste compartilhada" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                @if (_statuses.Count > 0)
+                {
+                    <MudSelect T="string" @bind-Value="_trayEnviadoStatusId" Label="Status 'Enviado' na Tray"
+                               Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
+                        @foreach (var st in _statuses)
+                        {
+                            <MudSelectItem T="string" Value="@st.Id">@st.Status (#@st.Id)</MudSelectItem>
+                        }
+                    </MudSelect>
+                }
+                else
+                {
+                    <MudTextField T="string" @bind-Value="_trayEnviadoStatusId" Label="Status ID 'Enviado' na Tray"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="Ex: 2" />
+                }
+            </MudItem>
+
+            <MudItem xs="12">
+                <MudTextField T="string" @bind-Value="_statusPagosTexto"
+                              Label="Status considerados Pagos (separados por vírgula)"
+                              Variant="Variant.Outlined" Margin="Margin.Dense"
+                              HelperText="Padrão: A ENVIAR, A ENVIAR VINDI, A ENVIAR YAPAY" />
+            </MudItem>
+
+            <MudItem xs="12" Class="mt-2">
+                <MudDivider Class="mb-2" />
+                <MudText Typo="Typo.subtitle2" Color="Color.Primary">
+                    Padrões de Produto (quando não preenchido no cadastro)
+                </MudText>
+            </MudItem>
+
+            <MudItem xs="6" sm="3">
+                <MudNumericField T="int?" @bind-Value="_defaultWeightGrams" Label="Peso Padrão (g)"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" Clearable="true" />
+            </MudItem>
+            <MudItem xs="6" sm="3">
+                <MudNumericField T="int?" @bind-Value="_defaultHeightCm" Label="Altura Padrão (cm)"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" Clearable="true" />
+            </MudItem>
+            <MudItem xs="6" sm="3">
+                <MudNumericField T="int?" @bind-Value="_defaultWidthCm" Label="Largura Padrão (cm)"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" Clearable="true" />
+            </MudItem>
+            <MudItem xs="6" sm="3">
+                <MudNumericField T="int?" @bind-Value="_defaultLengthCm" Label="Comp. Padrão (cm)"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" Clearable="true" />
+            </MudItem>
+
+            <MudItem xs="12">
+                @if (_categoriasTray.Count > 0)
+                {
+                    <MudSelect T="string" @bind-Value="_defaultCategoryId" Label="Categoria Padrão na Tray (fallback)"
+                               Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
+                        @foreach (var cat in _categoriasTray)
+                        {
+                            <MudSelectItem T="string" Value="@cat.Id">@cat.Path (#@cat.Id)</MudSelectItem>
+                        }
+                    </MudSelect>
+                }
+                else
+                {
+                    <MudTextField T="string" @bind-Value="_defaultCategoryId" Label="Categoria Padrão ID na Tray (fallback)"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="Opcional — usada quando a categoria do produto não estiver mapeada" />
+                }
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancelar" Disabled="_salvando">Cancelar</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SalvarAsync"
+                   Disabled="_salvando || string.IsNullOrWhiteSpace(_accountLabel)">
+            @(_salvando ? "Salvando..." : "Salvar Configurações")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = null!;
+    [Parameter] public int EmpresaId { get; set; }
+    [Parameter] public MarketplaceConnectionDto Conexao { get; set; } = null!;
+
+    private List<DepositoOptionDto> _depositos = new();
+    private List<TrayOrderStatusDto> _statuses = new();
+    private List<MarketplaceCategoryDto> _categoriasTray = new();
+
+    private string _accountLabel = string.Empty;
+    private int? _depositoId;
+    private int _margemSeguranca;
+    private string? _skuPrefix;
+    private string? _trayEnviadoStatusId;
+    private string _statusPagosTexto = "A ENVIAR, A ENVIAR VINDI, A ENVIAR YAPAY";
+    private int? _defaultWeightGrams;
+    private int? _defaultHeightCm;
+    private int? _defaultWidthCm;
+    private int? _defaultLengthCm;
+    private string? _defaultCategoryId;
+
+    private bool _carregando = true;
+    private bool _salvando;
+    private string? _avisoStatuses;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _accountLabel = Conexao.AccountLabel;
+        CarregarMetadataExistente();
+
+        try
+        {
+            _depositos = await MarketplaceService.ListarDepositosEmpresaAsync(EmpresaId);
+            if (!_depositoId.HasValue && _depositos.Count > 0)
+            {
+                _depositoId = _depositos.FirstOrDefault(d => d.Padrao)?.Id ?? _depositos[0].Id;
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar depósitos: {ex.Message}", Severity.Warning);
+        }
+
+        try
+        {
+            _statuses = await MarketplaceService.ListarStatusPedidoTrayAsync(EmpresaId, Conexao.Id);
+            if (string.IsNullOrWhiteSpace(_trayEnviadoStatusId) && _statuses.Count > 0)
+            {
+                var enviado = _statuses.FirstOrDefault(s =>
+                    string.Equals(s.Status.Trim(), "ENVIADO", StringComparison.OrdinalIgnoreCase));
+                if (enviado != null)
+                {
+                    _trayEnviadoStatusId = enviado.Id;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _avisoStatuses = $"Não foi possível carregar os status direto da Tray agora ({ex.Message}). Você pode informar o ID manualmente.";
+        }
+
+        try
+        {
+            _categoriasTray = await MarketplaceService.ListarCategoriasCanalAsync(EmpresaId, Conexao.Id);
+        }
+        catch
+        {
+            // Fallback para campo manual caso a conexão ainda não esteja autenticada
+        }
+        finally
+        {
+            _carregando = false;
+        }
+    }
+
+    private void CarregarMetadataExistente()
+    {
+        var meta = Conexao.Metadata;
+        if (meta == null) return;
+
+        if (meta.TryGetValue("depositoId", out var depElem))
+        {
+            if (depElem.ValueKind == JsonValueKind.Number && depElem.TryGetInt32(out var d))
+                _depositoId = d;
+            else if (depElem.ValueKind == JsonValueKind.String && int.TryParse(depElem.GetString(), out var ds))
+                _depositoId = ds;
+        }
+
+        if (meta.TryGetValue("margemSeguranca", out var margemElem))
+        {
+            if (margemElem.ValueKind == JsonValueKind.Number && margemElem.TryGetInt32(out var m))
+                _margemSeguranca = m;
+            else if (margemElem.ValueKind == JsonValueKind.String && int.TryParse(margemElem.GetString(), out var ms))
+                _margemSeguranca = ms;
+        }
+
+        if (meta.TryGetValue("skuPrefix", out var prefixElem) && prefixElem.ValueKind == JsonValueKind.String)
+            _skuPrefix = prefixElem.GetString();
+
+        if (meta.TryGetValue("trayEnviadoStatusId", out var statusElem))
+        {
+            if (statusElem.ValueKind == JsonValueKind.String)
+                _trayEnviadoStatusId = statusElem.GetString();
+            else if (statusElem.ValueKind == JsonValueKind.Number)
+                _trayEnviadoStatusId = statusElem.GetRawText();
+        }
+
+        if (meta.TryGetValue("trayStatusPagos", out var pagosElem) && pagosElem.ValueKind == JsonValueKind.Array)
+        {
+            var itens = pagosElem.EnumerateArray()
+                .Where(e => e.ValueKind == JsonValueKind.String)
+                .Select(e => e.GetString()!)
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .ToList();
+            if (itens.Count > 0)
+            {
+                _statusPagosTexto = string.Join(", ", itens);
+            }
+        }
+
+        _defaultWeightGrams = ReadNullableInt(meta, "defaultWeightGrams");
+        _defaultHeightCm = ReadNullableInt(meta, "defaultHeightCm");
+        _defaultWidthCm = ReadNullableInt(meta, "defaultWidthCm");
+        _defaultLengthCm = ReadNullableInt(meta, "defaultLengthCm");
+
+        if (meta.TryGetValue("defaultCategoryId", out var catElem))
+        {
+            if (catElem.ValueKind == JsonValueKind.String)
+                _defaultCategoryId = catElem.GetString();
+            else if (catElem.ValueKind == JsonValueKind.Number)
+                _defaultCategoryId = catElem.GetRawText();
+        }
+    }
+
+    private static int? ReadNullableInt(Dictionary<string, JsonElement> meta, string key)
+    {
+        if (!meta.TryGetValue(key, out var elem)) return null;
+        if (elem.ValueKind == JsonValueKind.Number && elem.TryGetInt32(out var n)) return n;
+        if (elem.ValueKind == JsonValueKind.String && int.TryParse(elem.GetString(), out var ns)) return ns;
+        return null;
+    }
+
+    private async Task SalvarAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_accountLabel)) return;
+
+        _salvando = true;
+        try
+        {
+            var statusPagos = _statusPagosTexto
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var settings = new TrayConnectionSettingsDto
+            {
+                AccountLabel = _accountLabel.Trim(),
+                DepositoId = _depositoId,
+                MargemSeguranca = Math.Max(0, _margemSeguranca),
+                SkuPrefix = string.IsNullOrWhiteSpace(_skuPrefix) ? "" : _skuPrefix.Trim(),
+                TrayEnviadoStatusId = string.IsNullOrWhiteSpace(_trayEnviadoStatusId) ? "" : _trayEnviadoStatusId.Trim(),
+                TrayStatusPagos = statusPagos,
+                DefaultWeightGrams = _defaultWeightGrams,
+                DefaultHeightCm = _defaultHeightCm,
+                DefaultWidthCm = _defaultWidthCm,
+                DefaultLengthCm = _defaultLengthCm,
+                DefaultCategoryId = string.IsNullOrWhiteSpace(_defaultCategoryId) ? "" : _defaultCategoryId.Trim()
+            };
+
+            await MarketplaceService.AtualizarConfigConexaoAsync(EmpresaId, Conexao.Id, settings);
+            Snackbar.Add("Configurações da loja Tray salvas com sucesso!", Severity.Success);
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao salvar configurações: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _salvando = false;
+        }
+    }
+
+    private void Cancelar() => MudDialog.Cancel();
+}

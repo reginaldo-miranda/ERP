@@ -1,0 +1,130 @@
+@using ERP.Application.Marketplaces
+@using ERP.Application.Marketplaces.DTOs
+@inject IMarketplaceIntegracaoService MarketplaceService
+@inject ISnackbar Snackbar
+
+<MudDialog MaxWidth="MaxWidth.Large" FullWidth="true">
+    <TitleContent>
+        <div class="d-flex align-center justify-space-between" style="width: 100%;">
+            <div class="d-flex align-center">
+                <MudIcon Icon="@Icons.Material.Filled.ReceiptLong" Color="Color.Primary" Class="mr-2" />
+                <MudText Typo="Typo.h6">Logs &amp; Diagnóstico — @Conexao.Channel (@Conexao.AccountLabel)</MudText>
+            </div>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Refresh"
+                       OnClick="CarregarLogsAsync" Disabled="_carregando">
+                Atualizar
+            </MudButton>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        @if (_carregando)
+        {
+            <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-3" />
+        }
+
+        <MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pt-3">
+            <MudTabPanel Text="@($"Fila de Sincronização ({_logs.SyncJobs.Count})")">
+                <MudTable Items="_logs.SyncJobs" Dense="true" Hover="true" Striped="true" FixedHeader="true" Height="360px">
+                    <HeaderContent>
+                        <MudTh>Data</MudTh>
+                        <MudTh>Domínio</MudTh>
+                        <MudTh>Ação</MudTh>
+                        <MudTh>Status</MudTh>
+                        <MudTh>Erro</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Data">@context.CreatedAt.ToLocalTime().ToString("dd/MM HH:mm:ss")</MudTd>
+                        <MudTd DataLabel="Domínio">@context.Domain</MudTd>
+                        <MudTd DataLabel="Ação">@context.Action</MudTd>
+                        <MudTd DataLabel="Status">
+                            <MudChip T="string" Size="Size.Small" Color="@ObterCorJob(context.Status)">@context.Status</MudChip>
+                        </MudTd>
+                        <MudTd DataLabel="Erro">@(context.ErrorMessage ?? "-")</MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent>
+                        <MudText Typo="Typo.body2" Class="pa-4">Nenhum job registrado para esta conexão.</MudText>
+                    </NoRecordsContent>
+                </MudTable>
+            </MudTabPanel>
+
+            @if (Conexao.Channel == "TRAY")
+            {
+                <MudTabPanel Text="@($"Chamadas API Tray ({_logs.TrayApiLogs.Count})")">
+                    <MudTable Items="_logs.TrayApiLogs" Dense="true" Hover="true" Striped="true" FixedHeader="true" Height="360px">
+                        <HeaderContent>
+                            <MudTh>Data</MudTh>
+                            <MudTh>Método</MudTh>
+                            <MudTh>HTTP</MudTh>
+                            <MudTh>Tempo</MudTh>
+                            <MudTh>Endpoint</MudTh>
+                            <MudTh>Resumo / Retorno</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="Data">@context.CreatedAt.ToLocalTime().ToString("dd/MM HH:mm:ss")</MudTd>
+                            <MudTd DataLabel="Método"><b>@context.Method</b></MudTd>
+                            <MudTd DataLabel="HTTP">
+                                <MudChip T="string" Size="Size.Small" Color="@(context.StatusCode >= 200 && context.StatusCode < 300 ? Color.Success : Color.Error)">
+                                    @context.StatusCode
+                                </MudChip>
+                            </MudTd>
+                            <MudTd DataLabel="Tempo">@context.DurationMs ms</MudTd>
+                            <MudTd DataLabel="Endpoint" Style="max-width: 280px; overflow-wrap: anywhere;">
+                                <MudText Typo="Typo.caption">@context.Url</MudText>
+                            </MudTd>
+                            <MudTd DataLabel="Resumo" Style="max-width: 280px; overflow-wrap: anywhere;">
+                                <MudText Typo="Typo.caption">@(context.ResponseSummary ?? "OK")</MudText>
+                            </MudTd>
+                        </RowTemplate>
+                        <NoRecordsContent>
+                            <MudText Typo="Typo.body2" Class="pa-4">Nenhuma chamada à API da Tray registrada ainda.</MudText>
+                        </NoRecordsContent>
+                    </MudTable>
+                </MudTabPanel>
+            }
+        </MudTabs>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Fechar">Fechar</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = null!;
+    [Parameter] public int EmpresaId { get; set; }
+    [Parameter] public MarketplaceConnectionDto Conexao { get; set; } = null!;
+
+    private ConnectionLogsResponseDto _logs = new();
+    private bool _carregando = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CarregarLogsAsync();
+    }
+
+    private async Task CarregarLogsAsync()
+    {
+        _carregando = true;
+        try
+        {
+            _logs = await MarketplaceService.ObterLogsConexaoAsync(EmpresaId, Conexao.Id, 50);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar logs: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _carregando = false;
+        }
+    }
+
+    private static Color ObterCorJob(string status) => status switch
+    {
+        "COMPLETED" => Color.Success,
+        "FAILED" => Color.Error,
+        "PROCESSING" => Color.Info,
+        _ => Color.Warning
+    };
+
+    private void Fechar() => MudDialog.Close();
+}

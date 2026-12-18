@@ -20,6 +20,11 @@ public class ProdutoDto
     public string? Cfop { get; set; }
     public string? CodigoBarras { get; set; }
     public string? ImagemUrl { get; set; }
+    public string? Marca { get; set; }
+    public int? PesoGramas { get; set; }
+    public int? AlturaCm { get; set; }
+    public int? LarguraCm { get; set; }
+    public int? ComprimentoCm { get; set; }
     public bool Ativo { get; set; }
     public List<ProdutoFornecedorVinculoDto> Fornecedores { get; set; } = new();
 }

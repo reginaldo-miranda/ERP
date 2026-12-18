@@ -440,8 +440,13 @@
         try
         {
             var pdfBytes = await Mediator.Send(new GerarOrcamentoPdfQuery(id));
+            if (pdfBytes is not { Length: > 0 })
+            {
+                Snackbar.Add("O PDF do orçamento foi gerado vazio.", Severity.Error);
+                return;
+            }
             string base64 = Convert.ToBase64String(pdfBytes);
-            await JS.InvokeVoidAsync("openPdfFromBase64", base64, $"Orcamento_{id}.pdf");
+            await JS.InvokeVoidAsync("printPdfFromBase64", base64, $"Orcamento_{id}.pdf");
         }
         catch (Exception ex)
         {

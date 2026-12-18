@@ -69,6 +69,11 @@ services:
       NUVEMSHOP_USER_AGENT: ${NUVEMSHOP_USER_AGENT:-integrabrain (contato@netuno.com.br)}
       ML_CLIENT_ID: ${ML_CLIENT_ID:-}
       ML_CLIENT_SECRET: ${ML_CLIENT_SECRET:-}
+      TRAY_CONSUMER_KEY: ${TRAY_CONSUMER_KEY:-}
+      TRAY_CONSUMER_SECRET: ${TRAY_CONSUMER_SECRET:-}
+      TRAY_DAILY_REQUEST_CAP: ${TRAY_DAILY_REQUEST_CAP:-9500}
+      ERP_PUBLIC_URL: ${ERP_PUBLIC_URL:-https://erp.netuno.com.br}
+      TRAY_CALLBACK_PUBLIC_URL: ${TRAY_CALLBACK_PUBLIC_URL:-https://erp.netuno.com.br/integracoes/tray/callback}
 
   erp-web:
     build:
@@ -83,8 +88,6 @@ services:
         condition: service_started
       api_integracoes:
         condition: service_started
-    ports:
-      - "80:5000"
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://0.0.0.0:5000
@@ -93,10 +96,28 @@ services:
       ApiNfe__ApiKey: ${API_NFE_MASTER_KEY}
       ApiIntegracoes__BaseUrl: http://api_integracoes:3000
       ApiIntegracoes__AdminApiKey: ${API_INTEGRACOES_ADMIN_KEY}
+      ApiIntegracoes__PublicBaseUrl: ${ERP_PUBLIC_URL:-https://erp.netuno.com.br}
     volumes:
       - ./xmls:/app/xmls
       - ./uploads:/app/wwwroot/uploads
       - erp_prod_dataprotection:/root/.aspnet/DataProtection-Keys
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: erp-prod-proxy
+    restart: unless-stopped
+    depends_on:
+      - erp-web
+      - api_integracoes
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      ERP_DOMAIN: ${ERP_DOMAIN:-erp.netuno.com.br}
+    volumes:
+      - ./Caddyfile.prod:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
 
 volumes:
   erp_prod_pgdata:
@@ -104,3 +125,5 @@ volumes:
   api_nfe_certs:
   api_integracoes_redis_data:
   erp_prod_dataprotection:
+  caddy_data:
+  caddy_config:

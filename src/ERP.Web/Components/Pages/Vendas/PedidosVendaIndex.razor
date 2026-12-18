@@ -669,8 +669,13 @@
         try
         {
             var pdfBytes = await Mediator.Send(new GerarPedidoVendaPdfQuery(id));
+            if (pdfBytes is not { Length: > 0 })
+            {
+                Snackbar.Add("O PDF do pedido foi gerado vazio.", Severity.Error);
+                return;
+            }
             string base64 = Convert.ToBase64String(pdfBytes);
-            await JS.InvokeVoidAsync("openPdfFromBase64", base64, $"PedidoVenda_{id}.pdf");
+            await JS.InvokeVoidAsync("printPdfFromBase64", base64, $"PedidoVenda_{id}.pdf");
         }
         catch (Exception ex)
         {
@@ -683,8 +688,13 @@
         try
         {
             var pdfBytes = await Mediator.Send(new GerarDanfePdfQuery(notaFiscalId));
+            if (pdfBytes is not { Length: > 0 })
+            {
+                Snackbar.Add("O DANFE foi gerado vazio.", Severity.Error);
+                return;
+            }
             string base64 = Convert.ToBase64String(pdfBytes);
-            await JS.InvokeVoidAsync("openPdfFromBase64", base64, $"DANFE_NF_{notaFiscalId}.pdf");
+            await JS.InvokeVoidAsync("printPdfFromBase64", base64, $"DANFE_NF_{notaFiscalId}.pdf");
         }
         catch (Exception ex)
         {

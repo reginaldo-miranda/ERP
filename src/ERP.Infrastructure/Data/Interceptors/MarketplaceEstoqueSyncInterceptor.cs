@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using ERP.Application.Marketplaces;
+using ERP.Domain.Core.Entities.Cadastros;
 using ERP.Domain.Core.Entities.Estoque;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -70,8 +71,20 @@ public class MarketplaceEstoqueSyncInterceptor : SaveChangesInterceptor
             .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
             .Select(e => (e.Entity.EmpresaId, e.Entity.ProdutoId))
             .Where(x => x.EmpresaId > 0 && x.ProdutoId > 0)
-            .Distinct()
             .ToList();
+
+        var precoAlterado = context.ChangeTracker.Entries<Produto>()
+            .Where(e => e.State == EntityState.Modified)
+            .Where(e =>
+            {
+                var prop = e.Property(p => p.PrecoVenda);
+                return prop.IsModified && !Equals(prop.OriginalValue, prop.CurrentValue);
+            })
+            .Select(e => (e.Entity.EmpresaId, e.Entity.Id))
+            .Where(x => x.EmpresaId > 0 && x.Id > 0);
+
+        itens.AddRange(precoAlterado);
+        itens = itens.Distinct().ToList();
 
         if (itens.Count == 0)
         {

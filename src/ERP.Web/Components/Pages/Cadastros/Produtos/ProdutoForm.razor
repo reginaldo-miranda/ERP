@@ -221,6 +221,26 @@ else
             </MudItem>
 
             <MudItem xs="12" Class="mt-2">
+                <MudDivider Class="my-2" />
+                <MudText Typo="Typo.subtitle2" Color="Color.Primary">Logística / E-commerce (Opcional)</MudText>
+            </MudItem>
+            <MudItem xs="12" md="4">
+                <MudTextField @bind-Value="_marca" Label="Marca" MaxLength="100" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudNumericField T="int?" @bind-Value="_pesoGramas" Label="Peso (g)" Min="0" Clearable="true" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudNumericField T="int?" @bind-Value="_alturaCm" Label="Altura (cm)" Min="0" Clearable="true" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudNumericField T="int?" @bind-Value="_larguraCm" Label="Largura (cm)" Min="0" Clearable="true" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudNumericField T="int?" @bind-Value="_comprimentoCm" Label="Comprimento (cm)" Min="0" Clearable="true" />
+            </MudItem>
+
+            <MudItem xs="12" Class="mt-2">
                 <MudPaper Outlined="true" Class="pa-3">
                     <MudText Typo="Typo.subtitle1" Class="mb-2">
                         <MudIcon Icon="@Icons.Material.Filled.LocalShipping" Size="Size.Small" Class="mr-1" />
@@ -407,6 +427,11 @@ else
     private string _cest = string.Empty;
     private string _cfop = string.Empty;
     private string? _imagemUrl;
+    private string _marca = string.Empty;
+    private int? _pesoGramas;
+    private int? _alturaCm;
+    private int? _larguraCm;
+    private int? _comprimentoCm;
     private bool _buscandoFotos = false;
     private bool _baixandoFoto = false;
     private bool _buscandoEan = false;
@@ -471,6 +496,11 @@ else
                 _cest = p.Cest ?? string.Empty;
                 _cfop = p.Cfop ?? string.Empty;
                 _imagemUrl = p.ImagemUrl;
+                _marca = p.Marca ?? string.Empty;
+                _pesoGramas = p.PesoGramas;
+                _alturaCm = p.AlturaCm;
+                _larguraCm = p.LarguraCm;
+                _comprimentoCm = p.ComprimentoCm;
                 _ativo = p.Ativo;
                 _fornecedoresVinculados = p.Fornecedores;
             }
@@ -958,7 +988,9 @@ else
             var result = await Mediator.Send(new UpdateProdutoCommand(
                 Id.Value, codigoAuxiliar, _nome.Trim(), _descricao, _categoriaId, _unidadeMedidaId,
                 _precoVenda, _precoCusto, _estoqueMinimo, _controlaLote, _controlaSerie,
-                _ncm, _cest, _cfop, _codigoBarras, _ativo, _imagemUrl));
+                _ncm, _cest, _cfop, _codigoBarras, _ativo, _imagemUrl,
+                string.IsNullOrWhiteSpace(_marca) ? null : _marca.Trim(),
+                _pesoGramas, _alturaCm, _larguraCm, _comprimentoCm));
             if (result.Sucesso) { Snackbar.Add("Produto atualizado.", Severity.Success); Nav.NavigateTo("/cadastros/produtos"); }
             else Snackbar.Add(string.Join(", ", result.Erros), Severity.Error);
         }
@@ -967,7 +999,9 @@ else
             var result = await Mediator.Send(new CreateProdutoCommand(
                 codigoAuxiliar, _nome.Trim(), _descricao, _categoriaId, _unidadeMedidaId,
                 _precoVenda, _precoCusto, _estoqueMinimo, _controlaLote, _controlaSerie,
-                _ncm, _cest, _cfop, _codigoBarras, _imagemUrl));
+                _ncm, _cest, _cfop, _codigoBarras, _imagemUrl,
+                string.IsNullOrWhiteSpace(_marca) ? null : _marca.Trim(),
+                _pesoGramas, _alturaCm, _larguraCm, _comprimentoCm));
             if (result.Sucesso && result.Dados != null)
             {
                 foreach (var forn in _fornecedoresVinculados)

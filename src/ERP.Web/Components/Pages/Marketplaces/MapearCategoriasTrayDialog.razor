@@ -1,0 +1,214 @@
+@using System.Text.Json
+@using ERP.Application.Common.Interfaces
+@using ERP.Application.Marketplaces
+@using ERP.Application.Marketplaces.DTOs
+@using ERP.Domain.Core.Enums
+@using Microsoft.EntityFrameworkCore
+@inject IMarketplaceIntegracaoService MarketplaceService
+@inject IApplicationDbContext Context
+@inject ISnackbar Snackbar
+
+<MudDialog MaxWidth="MaxWidth.Medium" FullWidth="true">
+    <TitleContent>
+        <div class="d-flex align-center">
+            <MudIcon Icon="@Icons.Material.Filled.AccountTree" Color="Color.Primary" Class="mr-2" />
+            <MudText Typo="Typo.h6">Mapear Categorias ERP → Tray (@Conexao.AccountLabel)</MudText>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        @if (_carregando)
+        {
+            <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-3" />
+        }
+
+        @if (!string.IsNullOrWhiteSpace(_erro))
+        {
+            <MudAlert Severity="Severity.Warning" Class="mb-3">@_erro</MudAlert>
+        }
+        else if (!_carregando && _categoriasErp.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info">Nenhuma categoria de produto cadastrada nesta empresa.</MudAlert>
+        }
+        else if (!_carregando)
+        {
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+                Associe cada categoria do ERP à categoria correspondente na loja Tray. Quando um produto for publicado sem seleção manual, esta associação será usada automaticamente.
+            </MudText>
+
+            <MudTextField @bind-Value="_filtro" Label="Filtrar categoria do ERP" Variant="Variant.Outlined" Margin="Margin.Dense"
+                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Class="mb-3" Immediate="true" />
+
+            <MudTable Items="CategoriasFiltradas" Dense="true" Hover="true" Striped="true" Elevation="0" FixedHeader="true" Height="380px">
+                <HeaderContent>
+                    <MudTh>Categoria no ERP</MudTh>
+                    <MudTh>Categoria na Tray</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Categoria ERP">
+                        <b>@context.Nome</b>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">ID #@context.Id</MudText>
+                    </MudTd>
+                    <MudTd DataLabel="Categoria Tray">
+                        @if (_categoriasTray.Count > 0)
+                        {
+                            <MudAutocomplete T="MarketplaceCategoryDto"
+                                             Value="@ObterCategoriaTraySelecionada(context.Id)"
+                                             ValueChanged="@((MarketplaceCategoryDto? cat) => DefinirCategoriaTray(context.Id, cat?.Id))"
+                                             SearchFunc="BuscarCategoriasTrayAsync"
+                                             ToStringFunc="@(c => c == null ? string.Empty : $"{c.Path} (#{c.Id})")"
+                                             Clearable="true"
+                                             Dense="true"
+                                             Margin="Margin.Dense"
+                                             Variant="Variant.Outlined"
+                                             Placeholder="Selecione ou busque uma categoria da Tray..." />
+                        }
+                        else
+                        {
+                            <MudTextField T="string"
+                                          Value="@ObterIdMapeado(context.Id)"
+                                          ValueChanged="@((string val) => DefinirCategoriaTray(context.Id, val))"
+                                          Margin="Margin.Dense"
+                                          Variant="Variant.Outlined"
+                                          Placeholder="ID da categoria na Tray" />
+                        }
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancelar" Disabled="_salvando">Cancelar</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SalvarAsync" Disabled="_salvando || _carregando">
+            @(_salvando ? "Salvando..." : "Salvar Mapeamentos")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = null!;
+    [Parameter] public int EmpresaId { get; set; }
+    [Parameter] public MarketplaceConnectionDto Conexao { get; set; } = null!;
+
+    private sealed class CategoriaErpItem
+    {
+        public int Id { get; set; }
+        public string Nome { get; set; } = string.Empty;
+    }
+
+    private List<CategoriaErpItem> _categoriasErp = new();
+    private List<MarketplaceCategoryDto> _categoriasTray = new();
+    private Dictionary<string, string> _mapeamentos = new(StringComparer.OrdinalIgnoreCase);
+
+    private string _filtro = string.Empty;
+    private bool _carregando = true;
+    private bool _salvando;
+    private string? _erro;
+
+    private IEnumerable<CategoriaErpItem> CategoriasFiltradas =>
+        string.IsNullOrWhiteSpace(_filtro)
+            ? _categoriasErp
+            : _categoriasErp.Where(c => c.Nome.Contains(_filtro, StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        CarregarMapeamentosExistentes();
+
+        try
+        {
+            _categoriasErp = await Context.Categorias
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(c => c.EmpresaId == EmpresaId && c.Ativo && c.Tipo == TipoCategoria.Produto)
+                .OrderBy(c => c.Nome)
+                .Select(c => new CategoriaErpItem { Id = c.Id, Nome = c.Nome })
+                .ToListAsync();
+
+            _categoriasTray = await MarketplaceService.ListarCategoriasCanalAsync(EmpresaId, Conexao.Id);
+        }
+        catch (Exception ex)
+        {
+            _erro = $"Não foi possível carregar as categorias da Tray: {ex.Message}";
+        }
+        finally
+        {
+            _carregando = false;
+        }
+    }
+
+    private void CarregarMapeamentosExistentes()
+    {
+        if (Conexao.Metadata == null) return;
+        if (!Conexao.Metadata.TryGetValue("categoryMappings", out var elem) || elem.ValueKind != JsonValueKind.Object)
+            return;
+
+        foreach (var prop in elem.EnumerateObject())
+        {
+            var val = prop.Value.ValueKind == JsonValueKind.String
+                ? prop.Value.GetString()
+                : prop.Value.ValueKind == JsonValueKind.Number
+                    ? prop.Value.GetRawText()
+                    : null;
+
+            if (!string.IsNullOrWhiteSpace(val))
+            {
+                _mapeamentos[prop.Name] = val.Trim();
+            }
+        }
+    }
+
+    private string? ObterIdMapeado(int erpCategoriaId)
+        => _mapeamentos.TryGetValue(erpCategoriaId.ToString(), out var id) ? id : null;
+
+    private MarketplaceCategoryDto? ObterCategoriaTraySelecionada(int erpCategoriaId)
+    {
+        var id = ObterIdMapeado(erpCategoriaId);
+        if (string.IsNullOrWhiteSpace(id)) return null;
+        return _categoriasTray.FirstOrDefault(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void DefinirCategoriaTray(int erpCategoriaId, string? trayCategoryId)
+    {
+        var key = erpCategoriaId.ToString();
+        if (string.IsNullOrWhiteSpace(trayCategoryId))
+            _mapeamentos.Remove(key);
+        else
+            _mapeamentos[key] = trayCategoryId.Trim();
+    }
+
+    private Task<IEnumerable<MarketplaceCategoryDto>> BuscarCategoriasTrayAsync(string value, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return Task.FromResult(_categoriasTray.Take(50));
+
+        var matches = _categoriasTray
+            .Where(c => c.Path.Contains(value, StringComparison.OrdinalIgnoreCase)
+                     || c.Id.Contains(value, StringComparison.OrdinalIgnoreCase))
+            .Take(50);
+        return Task.FromResult(matches);
+    }
+
+    private async Task SalvarAsync()
+    {
+        _salvando = true;
+        try
+        {
+            var settings = new TrayConnectionSettingsDto
+            {
+                CategoryMappings = new Dictionary<string, string>(_mapeamentos)
+            };
+            await MarketplaceService.AtualizarConfigConexaoAsync(EmpresaId, Conexao.Id, settings);
+            Snackbar.Add("Mapeamento de categorias salvo com sucesso!", Severity.Success);
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao salvar mapeamentos: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _salvando = false;
+        }
+    }
+
+    private void Cancelar() => MudDialog.Cancel();
+}

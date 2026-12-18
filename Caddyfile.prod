@@ -1,9 +1,30 @@
-:80 {
-	reverse_proxy erp-web:5000
+(rotas_sistema) {
+	@tray_webhook path /integracoes/webhooks/tray /integracoes/webhooks/tray/*
+	handle @tray_webhook {
+		rewrite * /v1/webhooks/TRAY
+		reverse_proxy api_integracoes:3000
+	}
+
+	@tray_callback path /integracoes/tray/callback /integracoes/tray/callback/*
+	handle @tray_callback {
+		rewrite * /v1/tray/callback
+		reverse_proxy api_integracoes:3000
+	}
+
+	handle_path /integracoes/media/* {
+		rewrite * /v1/media{path}
+		reverse_proxy api_integracoes:3000
+	}
+
+	handle {
+		reverse_proxy erp-web:5000
+	}
 }
 
-# Quando apontar o DNS de erp.netuno.com.br para 177.153.35.25,
-# descomente o bloco abaixo (e recarregue o caddy) para HTTPS automático:
-# erp.netuno.com.br {
-# 	reverse_proxy erp-web:5000
-# }
+:80 {
+	import rotas_sistema
+}
+
+{$ERP_DOMAIN:erp.netuno.com.br} {
+	import rotas_sistema
+}

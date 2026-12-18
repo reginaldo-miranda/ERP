@@ -384,6 +384,9 @@ namespace ERP.Infrastructure.Migrations
                     b.Property<string>("AlteradoPor")
                         .HasColumnType("text");
 
+                    b.Property<int?>("AlturaCm")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("Ativo")
                         .HasColumnType("boolean");
 
@@ -408,6 +411,9 @@ namespace ERP.Infrastructure.Migrations
 
                     b.Property<string>("CodigoFornecedor")
                         .HasColumnType("text");
+
+                    b.Property<int?>("ComprimentoCm")
+                        .HasColumnType("integer");
 
                     b.Property<bool>("ControlaLote")
                         .HasColumnType("boolean");
@@ -434,6 +440,13 @@ namespace ERP.Infrastructure.Migrations
                     b.Property<string>("ImagemUrl")
                         .HasColumnType("text");
 
+                    b.Property<int?>("LarguraCm")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Marca")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<string>("Ncm")
                         .HasMaxLength(10)
                         .HasColumnType("character varying(10)");
@@ -442,6 +455,9 @@ namespace ERP.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<int?>("PesoGramas")
+                        .HasColumnType("integer");
 
                     b.Property<decimal>("PrecoCusto")
                         .HasPrecision(18, 4)
@@ -3888,7 +3904,8 @@ namespace ERP.Infrastructure.Migrations
                     b.HasIndex("VendaPdvId");
 
                     b.HasIndex("EmpresaId", "ChaveAcesso")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"ChaveAcesso\" IS NOT NULL AND \"ChaveAcesso\" <> ''");
 
                     b.HasIndex("EmpresaId", "DataEmissao");
 
@@ -4138,6 +4155,9 @@ namespace ERP.Infrastructure.Migrations
                     b.Property<bool>("Ativo")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("AutoContingency")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("CodigoCsc")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -4162,7 +4182,13 @@ namespace ERP.Infrastructure.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<string>("PastaArquivamentoXml")
+                        .HasColumnType("text");
+
                     b.Property<bool>("PermiteCreditoIcms")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ReformaAtiva")
                         .HasColumnType("boolean");
 
                     b.Property<int>("Regime")
@@ -4782,6 +4808,9 @@ namespace ERP.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
+
+                    b.Property<int?>("SerieNFCe")
+                        .HasColumnType("integer");
 
                     b.Property<int>("Tipo")
                         .HasColumnType("integer");

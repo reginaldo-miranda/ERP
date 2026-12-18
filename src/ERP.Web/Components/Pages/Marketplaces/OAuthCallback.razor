@@ -37,8 +37,20 @@
     [SupplyParameterFromQuery(Name = "code")]
     public string? Code { get; set; }
 
+    [SupplyParameterFromQuery(Name = "cid")]
+    public string? CidQuery { get; set; }
+
     [SupplyParameterFromQuery(Name = "connectionId")]
     public string? ConnectionIdQuery { get; set; }
+
+    [SupplyParameterFromQuery(Name = "api_address")]
+    public string? ApiAddress { get; set; }
+
+    [SupplyParameterFromQuery(Name = "store")]
+    public string? StoreId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "store_host")]
+    public string? StoreHost { get; set; }
 
     private bool _processando = true;
     private string? _erro;
@@ -58,9 +70,11 @@
             if (string.IsNullOrWhiteSpace(Code))
                 throw new InvalidOperationException("Parâmetro 'code' não retornado pelo marketplace.");
 
-            var connectionId = !string.IsNullOrWhiteSpace(ConnectionIdQuery)
-                ? ConnectionIdQuery
-                : await JS.InvokeAsync<string?>("localStorage.getItem", "mkt_pending_connection_id");
+            var connectionId = !string.IsNullOrWhiteSpace(CidQuery)
+                ? CidQuery
+                : !string.IsNullOrWhiteSpace(ConnectionIdQuery)
+                    ? ConnectionIdQuery
+                    : await JS.InvokeAsync<string?>("localStorage.getItem", "mkt_pending_connection_id");
 
             if (string.IsNullOrWhiteSpace(connectionId))
                 throw new InvalidOperationException("Não foi possível identificar o connectionId pendente.");
@@ -68,7 +82,14 @@
             var redirectUri = await JS.InvokeAsync<string?>("localStorage.getItem", "mkt_pending_redirect_uri")
                 ?? $"{Navigation.BaseUri.TrimEnd('/')}/integracoes/oauth/callback";
 
-            await MarketplaceService.ConcluirOAuthAsync(empresaId, connectionId, Code, redirectUri);
+            await MarketplaceService.ConcluirOAuthAsync(
+                empresaId,
+                connectionId,
+                Code,
+                redirectUri,
+                ApiAddress,
+                StoreId,
+                StoreHost);
 
             await JS.InvokeVoidAsync("localStorage.removeItem", "mkt_pending_connection_id");
             await JS.InvokeVoidAsync("localStorage.removeItem", "mkt_pending_redirect_uri");

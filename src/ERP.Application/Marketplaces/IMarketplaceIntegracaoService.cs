@@ -11,8 +11,18 @@ public interface IMarketplaceIntegracaoService
 
     Task<List<string>> ListarCanaisSuportadosAsync(int empresaId, CancellationToken ct = default);
     Task<List<MarketplaceConnectionDto>> ListarConexoesAsync(int empresaId, CancellationToken ct = default);
-    Task<StartOAuthResponseDto> IniciarOAuthAsync(int empresaId, string channel, string accountLabel, string redirectUri, CancellationToken ct = default);
-    Task<MarketplaceConnectionDto> ConcluirOAuthAsync(int empresaId, string connectionId, string code, string redirectUri, CancellationToken ct = default);
+    Task<StartOAuthResponseDto> IniciarOAuthAsync(int empresaId, string channel, string accountLabel, string redirectUri, Dictionary<string, object>? metadata = null, CancellationToken ct = default);
+    Task<MarketplaceConnectionDto> ConcluirOAuthAsync(int empresaId, string connectionId, string code, string redirectUri, string? apiAddress = null, string? storeId = null, string? storeHost = null, CancellationToken ct = default);
+    Task<MarketplaceConnectionDto> ConectarTrayManualAsync(int empresaId, string accountLabel, string storeUrl, string code, TrayConnectionSettingsDto? settings = null, CancellationToken ct = default);
+    Task<MarketplaceConnectionDto> AtualizarConfigConexaoAsync(int empresaId, string connectionId, TrayConnectionSettingsDto settings, CancellationToken ct = default);
+    Task<ConnectionTestResultDto> TestarConexaoAsync(int empresaId, string connectionId, CancellationToken ct = default);
+    Task<MarketplaceConnectionDto> ForcarRefreshTokenAsync(int empresaId, string connectionId, CancellationToken ct = default);
+    Task<List<TrayOrderStatusDto>> ListarStatusPedidoTrayAsync(int empresaId, string connectionId, CancellationToken ct = default);
+    Task<List<DepositoOptionDto>> ListarDepositosEmpresaAsync(int empresaId, CancellationToken ct = default);
+    Task ExcluirConexaoAsync(int empresaId, string connectionId, CancellationToken ct = default);
+    Task<List<MarketplaceCategoryDto>> ListarCategoriasCanalAsync(int empresaId, string connectionId, CancellationToken ct = default);
+    Task<SyncExistingMappingsResultDto> VincularProdutosExistentesAsync(int empresaId, string connectionId, CancellationToken ct = default);
+    Task<ConnectionLogsResponseDto> ObterLogsConexaoAsync(int empresaId, string connectionId, int limit = 50, CancellationToken ct = default);
 
     Task<List<ProductMappingDto>> ListarMapeamentosAsync(int empresaId, string? connectionId = null, CancellationToken ct = default);
     Task PublicarOuAtualizarProdutoAsync(int empresaId, string connectionId, int produtoId, string? categoryId = null, CancellationToken ct = default);

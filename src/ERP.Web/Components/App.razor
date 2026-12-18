@@ -72,6 +72,69 @@
             }
             setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
         };
+        // Imprime um PDF (A4) igual ao cupom do PDV: iframe oculto + print(), sem abrir nova aba.
+        // Se o navegador não conseguir imprimir o PDF no iframe, faz o download do arquivo.
+        window.printPdfFromBase64 = function (base64, fileName) {
+            var fallbackDownload = function (url) {
+                var link = document.createElement('a');
+                link.href = url;
+                link.download = fileName || 'documento.pdf';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            };
+
+            var byteCharacters = atob(base64 || '');
+            var byteArray = new Uint8Array(byteCharacters.length);
+            for (var i = 0; i < byteCharacters.length; i++) {
+                byteArray[i] = byteCharacters.charCodeAt(i);
+            }
+            var blob = new Blob([byteArray], { type: 'application/pdf' });
+            var url = URL.createObjectURL(blob);
+
+            var oldFrame = document.getElementById('erp-pdf-print-frame');
+            if (oldFrame && oldFrame.parentNode) {
+                oldFrame.parentNode.removeChild(oldFrame);
+            }
+
+            var iframe = document.createElement('iframe');
+            iframe.id = 'erp-pdf-print-frame';
+            iframe.style.position = 'fixed';
+            iframe.style.right = '0';
+            iframe.style.bottom = '0';
+            iframe.style.width = '1px';
+            iframe.style.height = '1px';
+            iframe.style.border = '0';
+            iframe.style.opacity = '0';
+
+            var printed = false;
+            var failTimer = setTimeout(function () {
+                if (!printed) { printed = true; fallbackDownload(url); }
+            }, 8000);
+
+            iframe.onload = function () {
+                if (printed) return;
+                setTimeout(function () {
+                    if (printed) return;
+                    printed = true;
+                    clearTimeout(failTimer);
+                    try {
+                        iframe.contentWindow.focus();
+                        iframe.contentWindow.print();
+                    } catch (e) {
+                        fallbackDownload(url);
+                    }
+                }, 300);
+            };
+
+            iframe.src = url;
+            document.body.appendChild(iframe);
+
+            setTimeout(function () {
+                if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe);
+                URL.revokeObjectURL(url);
+            }, 120000);
+        };
         window.openUrlOrDownload = function (url, fileName) {
             var win = window.open(url, '_blank');
             if (!win || win.closed || typeof win.closed === 'undefined') {

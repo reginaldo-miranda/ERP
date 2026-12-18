@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ERP.Application.Cadastros.Produtos.Commands;
 
-public record UpdateProdutoCommand(int Id, string? Codigo, string Nome, string? Descricao, int? CategoriaId, int? UnidadeMedidaId, decimal PrecoVenda, decimal PrecoCusto, decimal EstoqueMinimo, bool ControlaLote, bool ControlaSerie, string? Ncm, string? Cest, string? Cfop, string? CodigoBarras, bool Ativo, string? ImagemUrl = null) : IRequest<Result>;
+public record UpdateProdutoCommand(int Id, string? Codigo, string Nome, string? Descricao, int? CategoriaId, int? UnidadeMedidaId, decimal PrecoVenda, decimal PrecoCusto, decimal EstoqueMinimo, bool ControlaLote, bool ControlaSerie, string? Ncm, string? Cest, string? Cfop, string? CodigoBarras, bool Ativo, string? ImagemUrl = null, string? Marca = null, int? PesoGramas = null, int? AlturaCm = null, int? LarguraCm = null, int? ComprimentoCm = null) : IRequest<Result>;
 
 public class UpdateProdutoCommandValidator : AbstractValidator<UpdateProdutoCommand>
 {
@@ -14,6 +14,11 @@ public class UpdateProdutoCommandValidator : AbstractValidator<UpdateProdutoComm
     {
         RuleFor(x => x.Codigo).MaximumLength(50).When(x => !string.IsNullOrWhiteSpace(x.Codigo));
         RuleFor(x => x.Nome).NotEmpty().MaximumLength(200);
+        RuleFor(x => x.Marca).MaximumLength(100).When(x => !string.IsNullOrWhiteSpace(x.Marca));
+        RuleFor(x => x.PesoGramas).GreaterThanOrEqualTo(0).When(x => x.PesoGramas.HasValue);
+        RuleFor(x => x.AlturaCm).GreaterThanOrEqualTo(0).When(x => x.AlturaCm.HasValue);
+        RuleFor(x => x.LarguraCm).GreaterThanOrEqualTo(0).When(x => x.LarguraCm.HasValue);
+        RuleFor(x => x.ComprimentoCm).GreaterThanOrEqualTo(0).When(x => x.ComprimentoCm.HasValue);
     }
 }
 
@@ -37,6 +42,11 @@ public class UpdateProdutoCommandHandler : IRequestHandler<UpdateProdutoCommand,
         p.ControlaLote = request.ControlaLote; p.ControlaSerie = request.ControlaSerie;
         p.Ncm = request.Ncm; p.Cest = request.Cest; p.Cfop = request.Cfop; p.CodigoBarras = request.CodigoBarras;
         p.ImagemUrl = request.ImagemUrl;
+        p.Marca = string.IsNullOrWhiteSpace(request.Marca) ? null : request.Marca.Trim();
+        p.PesoGramas = request.PesoGramas;
+        p.AlturaCm = request.AlturaCm;
+        p.LarguraCm = request.LarguraCm;
+        p.ComprimentoCm = request.ComprimentoCm;
         p.Ativo = request.Ativo;
         await _context.SaveChangesAsync(cancellationToken);
         return Result.Ok();

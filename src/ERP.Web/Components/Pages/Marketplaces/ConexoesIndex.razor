@@ -5,6 +5,7 @@
 @using ERP.Domain.Core.Entities.Marketplaces
 @inject IMarketplaceIntegracaoService MarketplaceService
 @inject ICurrentEmpresaService CurrentEmpresaService
+@inject IDialogService DialogService
 @inject ISnackbar Snackbar
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
@@ -35,6 +36,14 @@
 {
     <MudAlert Severity="Severity.Warning" Class="mb-4" ShowCloseIcon="true" CloseIconClicked="@(() => _erroApi = null)">
         @_erroApi
+    </MudAlert>
+}
+
+@if (_exibirDicaIpTray)
+{
+    <MudAlert Severity="Severity.Info" Class="mb-4" ShowCloseIcon="true" CloseIconClicked="@(() => _exibirDicaIpTray = false)">
+        <b>IP não autorizado na Tray ("Unauthorized IP"):</b> O aplicativo na Tray restringe requisições pelo IP de saída.
+        Para conectar pelo seu ambiente local, libere o IP público desta máquina no painel <b>Tray Developers</b> (ou faça a conexão em produção pela VPS <code>177.153.35.25</code>).
     </MudAlert>
 }
 
@@ -95,7 +104,7 @@ else
             </MudCard>
         </MudItem>
 
-        <!-- Bloco 2: Nova Conexão OAuth2 -->
+        <!-- Bloco 2: Nova Conexão OAuth2 / Tray -->
         <MudItem xs="12" md="7">
             <MudCard Elevation="2">
                 <MudCardHeader>
@@ -122,19 +131,58 @@ else
                                 </MudSelect>
                             </MudItem>
                             <MudItem xs="12" sm="7">
-                                <MudTextField @bind-Value="_accountLabel" Label="Nome da Loja / Conta (ex: Loja Oficial ML)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                <MudTextField @bind-Value="_accountLabel" Label="Nome da Loja / Conta (ex: Loja Teste Tray)" Variant="Variant.Outlined" Margin="Margin.Dense" />
                             </MudItem>
-                            <MudItem xs="12">
-                                <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                    Redirect URI configurada: <code>@ObterRedirectUri()</code>
-                                </MudText>
-                            </MudItem>
-                            <MudItem xs="12">
-                                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Link"
-                                           OnClick="IniciarOAuthAsync" Disabled="_processando">
-                                    Conectar Marketplace
-                                </MudButton>
-                            </MudItem>
+
+                            @if (_canalSelecionado == "TRAY")
+                            {
+                                <MudItem xs="12">
+                                    <MudTextField @bind-Value="_trayStoreUrl"
+                                                  Label="URL ou ID da Loja Tray"
+                                                  Placeholder="Ex: 1501140 ou https://lojatesteintegracaotray01.corpsuite.com.br"
+                                                  Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                </MudItem>
+                                <MudItem xs="12">
+                                    <MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pt-3">
+                                        <MudTabPanel Text="Conectar com Code (Recomendado p/ Teste)">
+                                            <MudTextField @bind-Value="_trayCode"
+                                                          Label="Code de Autorização"
+                                                          Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                          HelperText="No admin da Tray: Aplicativos → Meus Aplicativos → SAERP → Acessar"
+                                                          Class="mb-3" />
+                                            <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                                       StartIcon="@Icons.Material.Filled.VpnKey"
+                                                       OnClick="ConectarTrayManualAsync" Disabled="_processando">
+                                                Conectar Loja Tray
+                                            </MudButton>
+                                        </MudTabPanel>
+                                        <MudTabPanel Text="Autorizar via Navegador (OAuth)">
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mb-3">
+                                                Redireciona para a tela de autorização da loja Tray. Exige callback HTTPS cadastrado no aplicativo SAERP.
+                                            </MudText>
+                                            <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                                       StartIcon="@Icons.Material.Filled.Link"
+                                                       OnClick="IniciarOAuthAsync" Disabled="_processando">
+                                                Autorizar na Tray
+                                            </MudButton>
+                                        </MudTabPanel>
+                                    </MudTabs>
+                                </MudItem>
+                            }
+                            else
+                            {
+                                <MudItem xs="12">
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                        Redirect URI configurada: <code>@ObterRedirectUri()</code>
+                                    </MudText>
+                                </MudItem>
+                                <MudItem xs="12">
+                                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Link"
+                                               OnClick="IniciarOAuthAsync" Disabled="_processando">
+                                        Conectar Marketplace
+                                    </MudButton>
+                                </MudItem>
+                            }
                         </MudGrid>
                     }
                 </MudCardContent>
@@ -156,6 +204,7 @@ else
                             <MudTh>Conta / Loja</MudTh>
                             <MudTh>Seller ID Externo</MudTh>
                             <MudTh>Status</MudTh>
+                            <MudTh>Expiração Token</MudTh>
                             <MudTh>Atualizado em</MudTh>
                             <MudTh>Ações</MudTh>
                         </HeaderContent>
@@ -164,16 +213,53 @@ else
                             <MudTd DataLabel="Conta">@context.AccountLabel</MudTd>
                             <MudTd DataLabel="Seller ID">@(context.ExternalSellerId ?? "-")</MudTd>
                             <MudTd DataLabel="Status">
-                                <MudChip T="string" Size="Size.Small" Color="@(context.Status == "CONNECTED" ? Color.Success : Color.Warning)">
+                                <MudChip T="string" Size="Size.Small" Color="@ObterCorStatus(context.Status)">
                                     @context.Status
                                 </MudChip>
+                                @if (!string.IsNullOrWhiteSpace(context.LastError))
+                                {
+                                    <MudTooltip Text="@context.LastError">
+                                        <MudIcon Icon="@Icons.Material.Filled.Warning" Color="Color.Error" Size="Size.Small" Class="ml-1" />
+                                    </MudTooltip>
+                                }
+                            </MudTd>
+                            <MudTd DataLabel="Expiração Token">
+                                @if (context.TokenExpiresAt.HasValue)
+                                {
+                                    <span>@context.TokenExpiresAt.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span>
+                                }
+                                else
+                                {
+                                    <span>-</span>
+                                }
                             </MudTd>
                             <MudTd DataLabel="Atualizado">@context.UpdatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</MudTd>
                             <MudTd DataLabel="Ações">
-                                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info"
-                                           Href="@($"/marketplaces/pedidos?connectionId={context.Id}")">
-                                    Ver Pedidos
-                                </MudButton>
+                                <div class="d-flex flex-wrap gap-1">
+                                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success"
+                                               OnClick="@(() => TestarConexaoAsync(context))" Disabled="_processando">
+                                        Testar
+                                    </MudButton>
+                                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Secondary"
+                                               OnClick="@(() => RenovarTokenAsync(context))" Disabled="_processando">
+                                        Renovar Token
+                                    </MudButton>
+                                    @if (context.Channel == "TRAY")
+                                    {
+                                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                                                   OnClick="@(() => AbrirConfigTrayAsync(context))" Disabled="_processando">
+                                            Configurar
+                                        </MudButton>
+                                    }
+                                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info"
+                                               Href="@($"/marketplaces/pedidos?connectionId={context.Id}")">
+                                        Ver Pedidos
+                                    </MudButton>
+                                    <MudTooltip Text="Excluir conexão">
+                                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                                       OnClick="@(() => ExcluirConexaoAsync(context))" Disabled="_processando" />
+                                    </MudTooltip>
+                                </div>
                             </MudTd>
                         </RowTemplate>
                         <NoRecordsContent>
@@ -187,6 +273,9 @@ else
 }
 
 @code {
+    [SupplyParameterFromQuery(Name = "trayConnected")]
+    public string? TrayConnected { get; set; }
+
     private int? _empresaId;
     private EmpresaMarketplaceConfig? _config;
     private List<string> _canais = new();
@@ -194,6 +283,8 @@ else
 
     private bool _carregando;
     private bool _processando;
+    private bool _avisoTrayExibido;
+    private bool _exibirDicaIpTray;
     private string? _erroApi;
 
     private string _manualTenantId = string.Empty;
@@ -203,10 +294,17 @@ else
 
     private string _canalSelecionado = "MERCADO_LIVRE";
     private string _accountLabel = string.Empty;
+    private string _trayStoreUrl = string.Empty;
+    private string _trayCode = string.Empty;
 
     protected override async Task OnInitializedAsync()
     {
         _empresaId = CurrentEmpresaService.EmpresaId;
+        if (TrayConnected == "1" && !_avisoTrayExibido)
+        {
+            _avisoTrayExibido = true;
+            Snackbar.Add("Loja Tray conectada com sucesso!", Severity.Success);
+        }
         await CarregarDadosAsync();
     }
 
@@ -255,6 +353,7 @@ else
         }
         catch (Exception ex)
         {
+            VerificarDicaIpTray(ex.Message);
             Snackbar.Add(ex.Message, Severity.Error);
         }
         finally
@@ -287,6 +386,7 @@ else
         }
         catch (Exception ex)
         {
+            VerificarDicaIpTray(ex.Message);
             Snackbar.Add(ex.Message, Severity.Error);
         }
         finally
@@ -298,6 +398,44 @@ else
     private string ObterRedirectUri()
         => $"{Navigation.BaseUri.TrimEnd('/')}/integracoes/oauth/callback";
 
+    private async Task ConectarTrayManualAsync()
+    {
+        if (_empresaId == null) return;
+        if (string.IsNullOrWhiteSpace(_accountLabel))
+        {
+            Snackbar.Add("Informe um nome para identificar a loja.", Severity.Warning);
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_trayStoreUrl) || string.IsNullOrWhiteSpace(_trayCode))
+        {
+            Snackbar.Add("Informe a URL/ID da loja Tray e o Code de autorização.", Severity.Warning);
+            return;
+        }
+
+        _processando = true;
+        try
+        {
+            var conn = await MarketplaceService.ConectarTrayManualAsync(
+                _empresaId.Value,
+                _accountLabel.Trim(),
+                _trayStoreUrl.Trim(),
+                _trayCode.Trim());
+
+            _trayCode = string.Empty;
+            Snackbar.Add($"Loja Tray conectada! Seller ID: {conn.ExternalSellerId ?? "-"}", Severity.Success);
+            await CarregarDadosAsync();
+        }
+        catch (Exception ex)
+        {
+            VerificarDicaIpTray(ex.Message);
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _processando = false;
+        }
+    }
+
     private async Task IniciarOAuthAsync()
     {
         if (_empresaId == null) return;
@@ -306,15 +444,30 @@ else
             Snackbar.Add("Informe um nome para identificar a loja.", Severity.Warning);
             return;
         }
+        if (_canalSelecionado == "TRAY" && string.IsNullOrWhiteSpace(_trayStoreUrl))
+        {
+            Snackbar.Add("Informe a URL ou ID da loja Tray antes de autorizar.", Severity.Warning);
+            return;
+        }
 
         _processando = true;
         try
         {
+            Dictionary<string, object>? metadata = null;
+            if (_canalSelecionado == "TRAY")
+            {
+                metadata = new Dictionary<string, object>
+                {
+                    ["storeUrl"] = _trayStoreUrl.Trim()
+                };
+            }
+
             var resp = await MarketplaceService.IniciarOAuthAsync(
                 _empresaId.Value,
                 _canalSelecionado,
                 _accountLabel.Trim(),
-                ObterRedirectUri());
+                ObterRedirectUri(),
+                metadata);
 
             await JS.InvokeVoidAsync("localStorage.setItem", "mkt_pending_connection_id", resp.ConnectionId);
             await JS.InvokeVoidAsync("localStorage.setItem", "mkt_pending_redirect_uri", ObterRedirectUri());
@@ -323,6 +476,7 @@ else
         }
         catch (Exception ex)
         {
+            VerificarDicaIpTray(ex.Message);
             Snackbar.Add(ex.Message, Severity.Error);
         }
         finally
@@ -330,4 +484,115 @@ else
             _processando = false;
         }
     }
+
+    private async Task TestarConexaoAsync(MarketplaceConnectionDto conn)
+    {
+        if (_empresaId == null) return;
+        _processando = true;
+        try
+        {
+            var res = await MarketplaceService.TestarConexaoAsync(_empresaId.Value, conn.Id);
+            var rl = res.RateLimit != null
+                ? $" | Rate Limit: {res.RateLimit.MinuteUsed}/{res.RateLimit.MinuteLimit}/min, {res.RateLimit.DayUsed}/{res.RateLimit.DayLimit}/dia"
+                : string.Empty;
+
+            var loja = !string.IsNullOrWhiteSpace(res.StoreName) ? res.StoreName : conn.AccountLabel;
+            var statusInfo = !string.IsNullOrWhiteSpace(res.InternalStatus) ? $" ({res.InternalStatus})" : string.Empty;
+            Snackbar.Add($"Conexão OK: {loja}{statusInfo}{rl}", Severity.Success);
+            await CarregarDadosAsync();
+        }
+        catch (Exception ex)
+        {
+            VerificarDicaIpTray(ex.Message);
+            Snackbar.Add($"Falha no teste de conexão: {ex.Message}", Severity.Error);
+            await CarregarDadosAsync();
+        }
+        finally
+        {
+            _processando = false;
+        }
+    }
+
+    private async Task RenovarTokenAsync(MarketplaceConnectionDto conn)
+    {
+        if (_empresaId == null) return;
+        _processando = true;
+        try
+        {
+            var updated = await MarketplaceService.ForcarRefreshTokenAsync(_empresaId.Value, conn.Id);
+            var exp = updated.TokenExpiresAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm") ?? "-";
+            Snackbar.Add($"Token renovado com sucesso! Nova expiração: {exp}", Severity.Success);
+            await CarregarDadosAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Falha ao renovar token: {ex.Message}", Severity.Error);
+            await CarregarDadosAsync();
+        }
+        finally
+        {
+            _processando = false;
+        }
+    }
+
+    private async Task AbrirConfigTrayAsync(MarketplaceConnectionDto conn)
+    {
+        if (_empresaId == null) return;
+        var parameters = new DialogParameters<ConfigurarConexaoTrayDialog>
+        {
+            { x => x.EmpresaId, _empresaId.Value },
+            { x => x.Conexao, conn }
+        };
+        var options = new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Small, FullWidth = true };
+        var dialog = await DialogService.ShowAsync<ConfigurarConexaoTrayDialog>("Configurar Tray", parameters, options);
+        var result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            await CarregarDadosAsync();
+        }
+    }
+
+    private async Task ExcluirConexaoAsync(MarketplaceConnectionDto conn)
+    {
+        if (_empresaId == null) return;
+        var confirm = await DialogService.ShowMessageBoxAsync(
+            "Excluir Conexão",
+            $"Deseja realmente excluir a conexão '{conn.AccountLabel}' ({conn.Channel})? Os vínculos locais no hub também serão removidos.",
+            yesText: "Excluir",
+            cancelText: "Cancelar");
+
+        if (confirm != true) return;
+
+        _processando = true;
+        try
+        {
+            await MarketplaceService.ExcluirConexaoAsync(_empresaId.Value, conn.Id);
+            Snackbar.Add($"Conexão '{conn.AccountLabel}' excluída.", Severity.Success);
+            await CarregarDadosAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao excluir conexão: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _processando = false;
+        }
+    }
+
+    private void VerificarDicaIpTray(string? mensagem)
+    {
+        if (!string.IsNullOrWhiteSpace(mensagem)
+            && mensagem.Contains("Unauthorized IP", StringComparison.OrdinalIgnoreCase))
+        {
+            _exibirDicaIpTray = true;
+        }
+    }
+
+    private static Color ObterCorStatus(string status) => status switch
+    {
+        "CONNECTED" => Color.Success,
+        "ERROR" or "EXPIRED" or "REVOKED" => Color.Error,
+        _ => Color.Warning
+    };
 }

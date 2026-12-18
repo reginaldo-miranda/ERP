@@ -40,4 +40,11 @@ public class Produto : BaseEmpresaEntity, IAggregateRoot
     public string? CodigoBarras { get; set; }
     public string? CodigoFornecedor { get; set; }
     public string? ImagemUrl { get; set; }
+
+    // Logística / E-commerce (opcional)
+    public string? Marca { get; set; }
+    public int? PesoGramas { get; set; }
+    public int? AlturaCm { get; set; }
+    public int? LarguraCm { get; set; }
+    public int? ComprimentoCm { get; set; }
 }

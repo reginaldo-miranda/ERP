@@ -5,6 +5,7 @@ using ERP.Infrastructure.Identity;
 using ERP.Web.Components;
 using ERP.Web.Services;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using MudBlazor.Services;
 
@@ -41,6 +42,14 @@ builder.Services.AddScoped<AuthenticationStateProvider, ERP.Web.Services.CustomA
 builder.Services.AddScoped<ERP.Web.Services.CustomAuthStateProvider>(sp => (ERP.Web.Services.CustomAuthStateProvider)sp.GetRequiredService<AuthenticationStateProvider>());
 
 var app = builder.Build();
+
+var forwardedHeadersOptions = new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost
+};
+forwardedHeadersOptions.KnownNetworks.Clear();
+forwardedHeadersOptions.KnownProxies.Clear();
+app.UseForwardedHeaders(forwardedHeadersOptions);
 
 // Seed automático do Banco de Dados no Startup
 using (var scope = app.Services.CreateScope())
