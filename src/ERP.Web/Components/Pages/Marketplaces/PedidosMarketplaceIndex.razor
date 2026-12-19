@@ -111,32 +111,36 @@
     </MudGrid>
 </MudPaper>
 
-<MudTable Items="PedidosFiltrados" Hover="true" Dense="true" Striped="true">
+<div style="width: 100%; overflow-x: auto;">
+<MudTable Items="PedidosFiltrados" Hover="true" Dense="true" Striped="true" HorizontalScrollbar="true" Elevation="1">
     <HeaderContent>
-        <MudTh>Canal / Pedido</MudTh>
+        <MudTh>Pedido</MudTh>
         <MudTh>Comprador</MudTh>
-        <MudTh>Data</MudTh>
-        <MudTh Style="text-align:right">Total</MudTh>
+        <MudTh Style="text-align:right; white-space:nowrap;">Total</MudTh>
         <MudTh>Status Canal</MudTh>
         <MudTh>ERP Vendas</MudTh>
-        <MudTh>NF-e</MudTh>
-        <MudTh>Rastreio</MudTh>
-        <MudTh Style="text-align:center">Ações</MudTh>
+        <MudTh>NF-e / Rastreio</MudTh>
+        <MudTh Style="position: sticky; right: 0; background: var(--mud-palette-surface); z-index: 2; text-align: center; white-space: nowrap; box-shadow: -2px 0 6px rgba(0,0,0,0.06);">Ações</MudTh>
     </HeaderContent>
     <RowTemplate>
-        <MudTd DataLabel="Canal / Pedido">
-            <b>@context.Channel</b>
-            <MudText Typo="Typo.caption" Class="d-block">#@context.ExternalOrderId</MudText>
+        <MudTd DataLabel="Pedido" Style="white-space:nowrap;">
+            <b>@context.Channel</b> #@context.ExternalOrderId
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">
+                @context.PlacedAt.ToLocalTime().ToString("dd/MM/yy HH:mm")
+            </MudText>
         </MudTd>
         <MudTd DataLabel="Comprador">
-            @(context.BuyerData?.Name ?? "-")
+            <MudTooltip Text="@(context.BuyerData?.Name ?? "-")">
+                <div style="max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    @(context.BuyerData?.Name ?? "-")
+                </div>
+            </MudTooltip>
             @if (!string.IsNullOrWhiteSpace(context.BuyerData?.Document))
             {
                 <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">@context.BuyerData.Document</MudText>
             }
         </MudTd>
-        <MudTd DataLabel="Data">@context.PlacedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</MudTd>
-        <MudTd DataLabel="Total" Style="text-align:right">
+        <MudTd DataLabel="Total" Style="text-align:right; white-space:nowrap;">
             <MudTooltip Text="@($"Produtos: {context.SubtotalProdutos:C2} | Frete: {context.ValorFrete:C2} | Desc: {context.ValorDesconto:C2}")">
                 <b>@context.TotalAmount.ToString("C2")</b>
             </MudTooltip>
@@ -146,88 +150,99 @@
             }
         </MudTd>
         <MudTd DataLabel="Status Canal">
-            <MudChip T="string" Size="Size.Small" Color="@ObterCorStatusCanal(context.Status)">@context.Status</MudChip>
+            <MudTooltip Text="@context.Status">
+                <MudChip T="string" Size="Size.Small" Color="@ObterCorStatusCanal(context.Status)" Style="max-width: 140px;">
+                    <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; max-width: 118px; vertical-align: middle;">
+                        @context.Status
+                    </span>
+                </MudChip>
+            </MudTooltip>
         </MudTd>
         <MudTd DataLabel="ERP Vendas">
-            @if (context.JaImportadoNoErp)
-            {
-                <MudChip T="string" Size="Size.Small" Color="@ObterCorStatusErp(context.PedidoVendaStatus)">
-                    @(context.PedidoVendaNumero ?? $"#{context.PedidoVendaId}")
-                </MudChip>
-                @if (context.PossuiItensSemVinculo)
+            <div class="d-flex flex-wrap gap-1 align-center">
+                @if (context.JaImportadoNoErp)
                 {
-                    <MudTooltip Text="Item(ns) sem vínculo no cadastro de Produtos do ERP">
-                        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">SKU pendente</MudChip>
+                    <MudChip T="string" Size="Size.Small" Color="@ObterCorStatusErp(context.PedidoVendaStatus)">
+                        @(context.PedidoVendaNumero ?? $"#{context.PedidoVendaId}")
+                    </MudChip>
+                    @if (context.PossuiItensSemVinculo)
+                    {
+                        <MudTooltip Text="Item(ns) sem vínculo no cadastro de Produtos do ERP">
+                            <MudChip T="string" Size="Size.Small" Color="Color.Warning">SKU pendente</MudChip>
+                        </MudTooltip>
+                    }
+                    @if (context.AlertaCancelamentoPendente)
+                    {
+                        <MudTooltip Text="@context.MotivoAlerta">
+                            <MudChip T="string" Size="Size.Small" Color="Color.Error">Cancelado!</MudChip>
+                        </MudTooltip>
+                    }
+                }
+                else if (context.ElegivelImportacaoAutomatica)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Warning">Pronto p/ importar</MudChip>
+                }
+                else
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Default">Aguardando pag.</MudChip>
+                }
+            </div>
+        </MudTd>
+        <MudTd DataLabel="NF-e / Rastreio">
+            <div>
+                @if (!context.JaImportadoNoErp)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">-</MudText>
+                }
+                else if (!string.IsNullOrWhiteSpace(context.ErroEnvioNotaFiscal))
+                {
+                    <MudTooltip Text="@context.ErroEnvioNotaFiscal">
+                        <MudChip T="string" Size="Size.Small" Color="Color.Error">Erro NF-e #@context.NotaFiscalNumero</MudChip>
                     </MudTooltip>
                 }
-                @if (context.AlertaCancelamentoPendente)
+                else if (context.NotaFiscalEnviadaEm.HasValue)
                 {
-                    <MudTooltip Text="@context.MotivoAlerta">
-                        <MudChip T="string" Size="Size.Small" Color="Color.Error" Class="ml-1">Cancelado no canal!</MudChip>
+                    <MudTooltip Text="@($"NF-e enviada em {context.NotaFiscalEnviadaEm.Value.ToLocalTime():dd/MM/yyyy HH:mm}")">
+                        <MudChip T="string" Size="Size.Small" Color="Color.Success">NF-e #@context.NotaFiscalNumero ✓</MudChip>
                     </MudTooltip>
                 }
-            }
-            else if (context.ElegivelImportacaoAutomatica)
-            {
-                <MudChip T="string" Size="Size.Small" Color="Color.Warning">Pronto p/ importar</MudChip>
-            }
-            else
-            {
-                <MudChip T="string" Size="Size.Small" Color="Color.Default">Aguardando pag.</MudChip>
-            }
-        </MudTd>
-        <MudTd DataLabel="NF-e">
-            @if (!context.JaImportadoNoErp)
-            {
-                <MudText Typo="Typo.caption" Color="Color.Secondary">-</MudText>
-            }
-            else if (!string.IsNullOrWhiteSpace(context.ErroEnvioNotaFiscal))
-            {
-                <MudTooltip Text="@context.ErroEnvioNotaFiscal">
-                    <MudChip T="string" Size="Size.Small" Color="Color.Error">Erro envio #@context.NotaFiscalNumero</MudChip>
-                </MudTooltip>
-            }
-            else if (context.NotaFiscalEnviadaEm.HasValue)
-            {
-                <MudTooltip Text="@($"Enviada em {context.NotaFiscalEnviadaEm.Value.ToLocalTime():dd/MM/yyyy HH:mm}")">
-                    <MudChip T="string" Size="Size.Small" Color="Color.Success">Enviada #@context.NotaFiscalNumero</MudChip>
-                </MudTooltip>
-            }
-            else if (context.NotaFiscalStatus == nameof(StatusNotaFiscal.Autorizada))
-            {
-                <MudChip T="string" Size="Size.Small" Color="Color.Info">Autorizada (pendente envio)</MudChip>
-            }
-            else if (context.NotaFiscalId.HasValue)
-            {
-                <MudChip T="string" Size="Size.Small" Color="Color.Warning">@context.NotaFiscalStatus #@context.NotaFiscalNumero</MudChip>
-            }
-            else
-            {
-                <MudChip T="string" Size="Size.Small" Color="Color.Default">Sem NF-e</MudChip>
-            }
-        </MudTd>
-        <MudTd DataLabel="Rastreio">
+                else if (context.NotaFiscalStatus == nameof(StatusNotaFiscal.Autorizada))
+                {
+                    <MudTooltip Text="NF-e autorizada na SEFAZ — envio ao canal pendente">
+                        <MudChip T="string" Size="Size.Small" Color="Color.Info">NF-e #@context.NotaFiscalNumero (pend.)</MudChip>
+                    </MudTooltip>
+                }
+                else if (context.NotaFiscalId.HasValue)
+                {
+                    <MudTooltip Text="@($"NF-e #{context.NotaFiscalNumero} — Status: {context.NotaFiscalStatus}")">
+                        <MudChip T="string" Size="Size.Small" Color="Color.Warning">@context.NotaFiscalStatus #@context.NotaFiscalNumero</MudChip>
+                    </MudTooltip>
+                }
+                else
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Default">Sem NF-e</MudChip>
+                }
+            </div>
             @if (!string.IsNullOrWhiteSpace(context.CodigoRastreio))
             {
-                <MudTooltip Text="@($"{context.Transportadora ?? "Transportadora N/I"}")">
-                    <MudChip T="string" Size="Size.Small" Color="Color.Success">@context.CodigoRastreio</MudChip>
+                <MudTooltip Text="@($"Transportadora: {context.Transportadora ?? "N/I"}")">
+                    <MudText Typo="Typo.caption" Color="Color.Success" Class="d-flex align-center gap-1 mt-1" Style="white-space:nowrap;">
+                        <MudIcon Icon="@Icons.Material.Filled.LocalShipping" Size="Size.Small" Style="font-size: 14px;" />
+                        @context.CodigoRastreio
+                    </MudText>
                 </MudTooltip>
             }
-            else
-            {
-                <MudText Typo="Typo.caption" Color="Color.Secondary">-</MudText>
-            }
         </MudTd>
-        <MudTd DataLabel="Ações" Style="text-align:center; white-space:nowrap;">
+        <MudTd DataLabel="Ações" Style="position: sticky; right: 0; background: var(--mud-palette-surface); z-index: 2; text-align: center; white-space: nowrap; box-shadow: -2px 0 6px rgba(0,0,0,0.06);">
             <MudTooltip Text="Ver detalhes do pedido">
-                <MudIconButton Icon="@Icons.Material.Filled.Visibility" Size="Size.Small" Color="Color.Default"
+                <MudIconButton Icon="@Icons.Material.Filled.Visibility" Size="Size.Small" Color="Color.Default" Class="pa-1"
                                OnClick="() => AbrirDetalhesAsync(context)" />
             </MudTooltip>
 
             @if (!context.JaImportadoNoErp)
             {
                 <MudTooltip Text="Importar manualmente para o ERP (como Faturado)">
-                    <MudIconButton Icon="@Icons.Material.Filled.Download" Size="Size.Small" Color="Color.Primary"
+                    <MudIconButton Icon="@Icons.Material.Filled.Download" Size="Size.Small" Color="Color.Primary" Class="pa-1"
                                    Disabled="_processando"
                                    OnClick="() => ImportarManualAsync(context)" />
                 </MudTooltip>
@@ -239,7 +254,7 @@
                 && context.NotaFiscalStatus != nameof(StatusNotaFiscal.Autorizada))
             {
                 <MudTooltip Text="Emitir NF-e">
-                    <MudIconButton Icon="@Icons.Material.Filled.ReceiptLong" Size="Size.Small" Color="Color.Secondary"
+                    <MudIconButton Icon="@Icons.Material.Filled.ReceiptLong" Size="Size.Small" Color="Color.Secondary" Class="pa-1"
                                    Disabled="_processando"
                                    OnClick="() => EmitirNfeAsync(context)" />
                 </MudTooltip>
@@ -250,14 +265,14 @@
                 && (!context.NotaFiscalEnviadaEm.HasValue || !string.IsNullOrWhiteSpace(context.ErroEnvioNotaFiscal)))
             {
                 <MudTooltip Text="Enviar / Reenviar NF-e para o canal">
-                    <MudIconButton Icon="@Icons.Material.Filled.CloudUpload" Size="Size.Small" Color="Color.Info"
+                    <MudIconButton Icon="@Icons.Material.Filled.CloudUpload" Size="Size.Small" Color="Color.Info" Class="pa-1"
                                    Disabled="_processando"
                                    OnClick="() => ReenviarNfeAsync(context)" />
                 </MudTooltip>
             }
 
             <MudTooltip Text="@(string.IsNullOrWhiteSpace(context.CodigoRastreio) ? "Enviar código de rastreio" : "Atualizar rastreio")">
-                <MudIconButton Icon="@Icons.Material.Filled.LocalShipping" Size="Size.Small" Color="Color.Primary"
+                <MudIconButton Icon="@Icons.Material.Filled.LocalShipping" Size="Size.Small" Color="Color.Primary" Class="pa-1"
                                Disabled="_processando"
                                OnClick="() => AbrirEnviarRastreioAsync(context)" />
             </MudTooltip>
@@ -267,7 +282,7 @@
                 && context.PedidoVendaStatus != nameof(StatusPedidoVenda.Cancelado))
             {
                 <MudTooltip Text="Cancelar pedido no ERP">
-                    <MudIconButton Icon="@Icons.Material.Filled.Cancel" Size="Size.Small" Color="Color.Error"
+                    <MudIconButton Icon="@Icons.Material.Filled.Cancel" Size="Size.Small" Color="Color.Error" Class="pa-1"
                                    Disabled="_processando"
                                    OnClick="() => CancelarPedidoNoErpAsync(context)" />
                 </MudTooltip>
@@ -278,6 +293,7 @@
         <MudText Typo="Typo.body2" Class="pa-4">Nenhum pedido encontrado com os filtros aplicados.</MudText>
     </NoRecordsContent>
 </MudTable>
+</div>
 
 @code {
     [SupplyParameterFromQuery(Name = "connectionId")]
