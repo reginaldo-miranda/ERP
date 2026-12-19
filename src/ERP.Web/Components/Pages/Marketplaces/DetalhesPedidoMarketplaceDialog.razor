@@ -1,0 +1,177 @@
+@using ERP.Application.Marketplaces.DTOs
+
+<MudDialog MaxWidth="MaxWidth.Medium" FullWidth="true">
+    <TitleContent>
+        <div class="d-flex align-center justify-space-between">
+            <div class="d-flex align-center">
+                <MudIcon Icon="@Icons.Material.Filled.ReceiptLong" Color="Color.Primary" Class="mr-2" />
+                <MudText Typo="Typo.h6">Pedido @Pedido.Channel #@Pedido.ExternalOrderId</MudText>
+            </div>
+            <MudChip T="string" Size="Size.Small" Color="Color.Info">@Pedido.Status</MudChip>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        @if (Pedido.AlertaCancelamentoPendente)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">
+                <b>Atenção — Cancelamento pendente de ação manual:</b> @Pedido.MotivoAlerta
+            </MudAlert>
+        }
+        @if (Pedido.PossuiItensSemVinculo)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+                Este pedido possui item(ns) cujo SKU não foi encontrado no cadastro de Produtos do ERP. Confira os vínculos antes de emitir a NF-e.
+            </MudAlert>
+        }
+
+        <MudGrid>
+            <MudItem xs="12" md="6">
+                <MudPaper Class="pa-3" Outlined="true">
+                    <MudText Typo="Typo.subtitle2" Color="Color.Primary" Class="mb-2">Comprador &amp; Entrega</MudText>
+                    <MudText Typo="Typo.body2"><b>Nome:</b> @(Pedido.BuyerData?.Name ?? "-")</MudText>
+                    @if (!string.IsNullOrWhiteSpace(Pedido.BuyerData?.CompanyName))
+                    {
+                        <MudText Typo="Typo.body2"><b>Razão Social:</b> @Pedido.BuyerData.CompanyName</MudText>
+                    }
+                    <MudText Typo="Typo.body2"><b>CPF/CNPJ:</b> @(Pedido.BuyerData?.Document ?? "-")</MudText>
+                    @if (!string.IsNullOrWhiteSpace(Pedido.BuyerData?.Ie))
+                    {
+                        <MudText Typo="Typo.body2"><b>IE:</b> @Pedido.BuyerData.Ie</MudText>
+                    }
+                    <MudText Typo="Typo.body2"><b>E-mail:</b> @(Pedido.BuyerData?.Email ?? "-")</MudText>
+                    <MudText Typo="Typo.body2"><b>Telefone:</b> @(Pedido.BuyerData?.Phone ?? "-")</MudText>
+                    @if (Pedido.BuyerData?.Address != null)
+                    {
+                        var addr = Pedido.BuyerData.Address;
+                        <MudDivider Class="my-2" />
+                        <MudText Typo="Typo.body2">
+                            <b>Endereço:</b> @addr.Street, @addr.Number @addr.Complement<br />
+                            @addr.Neighborhood — @addr.City/@addr.State — CEP: @addr.ZipCode
+                        </MudText>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Warning" Class="d-block mt-1">
+                            Endereço completo não recebido do canal.
+                        </MudText>
+                    }
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" md="6">
+                <MudPaper Class="pa-3" Outlined="true">
+                    <MudText Typo="Typo.subtitle2" Color="Color.Primary" Class="mb-2">Status ERP, Fiscal &amp; Logística</MudText>
+                    <MudText Typo="Typo.body2"><b>Data do Pedido:</b> @Pedido.PlacedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</MudText>
+                    @if (!string.IsNullOrWhiteSpace(Pedido.ShippingData?.PaymentMethod))
+                    {
+                        <MudText Typo="Typo.body2"><b>Pagamento:</b> @Pedido.ShippingData.PaymentMethod</MudText>
+                    }
+                    <MudText Typo="Typo.body2">
+                        <b>ERP Vendas:</b>
+                        @if (Pedido.JaImportadoNoErp)
+                        {
+                            <span>@(Pedido.PedidoVendaNumero ?? $"#{Pedido.PedidoVendaId}") (@Pedido.PedidoVendaStatus)</span>
+                        }
+                        else
+                        {
+                            <span>Não importado</span>
+                        }
+                    </MudText>
+
+                    <MudDivider Class="my-2" />
+                    <MudText Typo="Typo.body2">
+                        <b>NF-e:</b>
+                        @if (Pedido.NotaFiscalId.HasValue)
+                        {
+                            <span>#@Pedido.NotaFiscalNumero (Série @Pedido.NotaFiscalSerie) — @Pedido.NotaFiscalStatus</span>
+                        }
+                        else
+                        {
+                            <span>Não emitida</span>
+                        }
+                    </MudText>
+                    @if (!string.IsNullOrWhiteSpace(Pedido.NotaFiscalChave))
+                    {
+                        <MudText Typo="Typo.caption" Style="word-break:break-all;">Chave: @Pedido.NotaFiscalChave</MudText>
+                    }
+                    @if (Pedido.NotaFiscalEnviadaEm.HasValue)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Success" Class="d-block">
+                            Enviada ao canal em @Pedido.NotaFiscalEnviadaEm.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm")
+                            @if (!string.IsNullOrWhiteSpace(Pedido.ExternalInvoiceId))
+                            {
+                                <span> (ID #@Pedido.ExternalInvoiceId)</span>
+                            }
+                        </MudText>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(Pedido.ErroEnvioNotaFiscal))
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">
+                            Erro no envio: @Pedido.ErroEnvioNotaFiscal
+                        </MudText>
+                    }
+
+                    <MudDivider Class="my-2" />
+                    <MudText Typo="Typo.body2"><b>Rastreio:</b> @(Pedido.CodigoRastreio ?? "-")</MudText>
+                    <MudText Typo="Typo.body2"><b>Transportadora:</b> @(Pedido.Transportadora ?? Pedido.ShippingData?.ShippingMethod ?? "-")</MudText>
+                    @if (Pedido.DataEnvioRastreio.HasValue)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Despachado em @Pedido.DataEnvioRastreio.Value.ToLocalTime().ToString("dd/MM/yyyy")
+                        </MudText>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(Pedido.UrlRastreio))
+                    {
+                        <MudLink Href="@Pedido.UrlRastreio" Target="_blank" Typo="Typo.caption" Class="d-block">
+                            Abrir link de rastreio
+                        </MudLink>
+                    }
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12">
+                <MudTable Items="Pedido.Items" Dense="true" Striped="true" Elevation="0" Outlined="true">
+                    <HeaderContent>
+                        <MudTh>SKU</MudTh>
+                        <MudTh>Produto</MudTh>
+                        <MudTh Style="text-align:right">Qtd</MudTh>
+                        <MudTh Style="text-align:right">Unitário</MudTh>
+                        <MudTh Style="text-align:right">Subtotal</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="SKU">
+                            <code>@(context.LocalSku ?? context.Sku ?? context.ExternalItemId ?? "-")</code>
+                            @if (!string.IsNullOrWhiteSpace(context.ExternalVariationId))
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">Var: @context.ExternalVariationId</MudText>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Produto">@context.Title</MudTd>
+                        <MudTd DataLabel="Qtd" Style="text-align:right">@context.Quantity.ToString("N2")</MudTd>
+                        <MudTd DataLabel="Unitário" Style="text-align:right">@context.UnitPrice.ToString("C2")</MudTd>
+                        <MudTd DataLabel="Subtotal" Style="text-align:right">@((context.Quantity * context.UnitPrice).ToString("C2"))</MudTd>
+                    </RowTemplate>
+                </MudTable>
+            </MudItem>
+
+            <MudItem xs="12">
+                <div class="d-flex justify-end gap-6 pa-2">
+                    <MudText Typo="Typo.body2"><b>Produtos:</b> @Pedido.SubtotalProdutos.ToString("C2")</MudText>
+                    <MudText Typo="Typo.body2"><b>Frete:</b> @Pedido.ValorFrete.ToString("C2")</MudText>
+                    <MudText Typo="Typo.body2"><b>Desconto:</b> @Pedido.ValorDesconto.ToString("C2")</MudText>
+                    <MudText Typo="Typo.subtitle1" Color="Color.Primary"><b>Total: @Pedido.TotalAmount.ToString("C2")</b></MudText>
+                </div>
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Fechar" Variant="Variant.Filled" Color="Color.Primary">Fechar</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = null!;
+    [Parameter] public MarketplaceOrderDto Pedido { get; set; } = null!;
+
+    private void Fechar() => MudDialog.Close();
+}

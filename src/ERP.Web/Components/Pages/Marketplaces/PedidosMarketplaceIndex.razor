@@ -1,96 +1,281 @@
 @page "/marketplaces/pedidos"
+@using System.Text.Json
 @using ERP.Application.Common.Interfaces
+@using ERP.Application.Fiscal.Commands
 @using ERP.Application.Marketplaces
 @using ERP.Application.Marketplaces.DTOs
+@using ERP.Domain.Core.Enums
+@using ERP.Web.Components.Pages.Fiscal
+@using MediatR
 @inject IMarketplaceIntegracaoService MarketplaceService
 @inject ICurrentEmpresaService CurrentEmpresaService
+@inject IMediator Mediator
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
 <PageTitle>Pedidos Marketplace - ERP</PageTitle>
 
-<div class="d-flex justify-space-between align-center mb-4">
+<div class="d-flex justify-space-between align-center flex-wrap gap-2 mb-4">
     <div>
         <MudText Typo="Typo.h5" Class="font-weight-bold">
             <MudIcon Icon="@Icons.Material.Filled.ShoppingBag" Class="mr-2" />
             Pedidos dos Marketplaces
         </MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary">
-            Sincronize pedidos dos canais conectados e importe para o módulo de Vendas do ERP sem duplicidade.
+            Recebimento via webhook + sync incremental (15 min), faturamento automático, NF-e, rastreio e alertas operacionais.
         </MudText>
     </div>
-    <div>
+    <div class="d-flex align-center gap-2">
         <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh"
-                   OnClick="CarregarAsync" Disabled="_carregando" Class="mr-2">
+                   OnClick="CarregarAsync" Disabled="_carregando || _processando">
             Atualizar
         </MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.CloudDownload"
                    OnClick="SincronizarEImportarAsync" Disabled="_processando || string.IsNullOrWhiteSpace(_conexaoSelecionada)">
-            Sincronizar &amp; Importar
+            @(_processando ? "Sincronizando..." : "Sincronizar & Importar")
         </MudButton>
     </div>
 </div>
 
-@if (_carregando)
+@if (_carregando || _processando)
 {
     <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-4" />
 }
 
-@if (_conexoes.Count > 0)
-{
-    <MudPaper Class="pa-4 mb-4" Elevation="1">
-        <MudGrid>
-            <MudItem xs="12" sm="6">
-                <MudSelect T="string" @bind-Value="_conexaoSelecionada" Label="Conexão para Sincronizar" Variant="Variant.Outlined" Margin="Margin.Dense">
-                    @foreach (var conn in _conexoes)
-                    {
-                        <MudSelectItem Value="@conn.Id">@($"{conn.Channel} — {conn.AccountLabel}")</MudSelectItem>
-                    }
-                </MudSelect>
-            </MudItem>
-        </MudGrid>
-    </MudPaper>
-}
+<!-- Cards de Resumo Rápido -->
+<MudGrid Class="mb-4">
+    <MudItem xs="6" sm="3">
+        <MudPaper Class="pa-3 d-flex align-center justify-space-between" Elevation="1">
+            <div>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">Total no Hub</MudText>
+                <MudText Typo="Typo.h5" Class="font-weight-bold">@_pedidos.Count</MudText>
+            </div>
+            <MudIcon Icon="@Icons.Material.Filled.Inventory2" Color="Color.Primary" Size="Size.Large" />
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="6" sm="3">
+        <MudPaper Class="pa-3 d-flex align-center justify-space-between" Elevation="1">
+            <div>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">Importados no ERP</MudText>
+                <MudText Typo="Typo.h5" Class="font-weight-bold" Color="Color.Success">@_pedidos.Count(p => p.JaImportadoNoErp)</MudText>
+            </div>
+            <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Large" />
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="6" sm="3">
+        <MudPaper Class="pa-3 d-flex align-center justify-space-between" Elevation="1">
+            <div>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">Pendentes de NF-e</MudText>
+                <MudText Typo="Typo.h5" Class="font-weight-bold" Color="Color.Warning">@_pedidos.Count(EhPendenteNfe)</MudText>
+            </div>
+            <MudIcon Icon="@Icons.Material.Filled.ReceiptLong" Color="Color.Warning" Size="Size.Large" />
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="6" sm="3">
+        <MudPaper Class="pa-3 d-flex align-center justify-space-between" Elevation="1">
+            <div>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">Alertas / Ação Manual</MudText>
+                <MudText Typo="Typo.h5" Class="font-weight-bold" Color="Color.Error">@_pedidos.Count(TemAlerta)</MudText>
+            </div>
+            <MudIcon Icon="@Icons.Material.Filled.WarningAmber" Color="Color.Error" Size="Size.Large" />
+        </MudPaper>
+    </MudItem>
+</MudGrid>
 
-<MudTable Items="_pedidos" Hover="true" Dense="true" Striped="true">
+<!-- Filtros -->
+<MudPaper Class="pa-4 mb-4" Elevation="1">
+    <MudGrid>
+        <MudItem xs="12" sm="4">
+            <MudSelect T="string" @bind-Value="_conexaoSelecionada" Label="Conexão" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var conn in _conexoes)
+                {
+                    <MudSelectItem Value="@conn.Id">@($"{conn.Channel} — {conn.AccountLabel}")</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="3">
+            <MudSelect T="string" @bind-Value="_filtroSituacao" Label="Situação" Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelectItem Value="@("TODOS")">Todos</MudSelectItem>
+                <MudSelectItem Value="@("AGUARDANDO")">Aguardando Pagamento</MudSelectItem>
+                <MudSelectItem Value="@("IMPORTADOS")">Importados no ERP</MudSelectItem>
+                <MudSelectItem Value="@("PENDENTE_NFE")">Pendentes de NF-e</MudSelectItem>
+                <MudSelectItem Value="@("ALERTAS")">Alertas / Ação Manual</MudSelectItem>
+                <MudSelectItem Value="@("CANCELADOS")">Cancelados</MudSelectItem>
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="5">
+            <MudTextField T="string" @bind-Value="_busca" Label="Buscar (pedido, comprador, CPF/CNPJ, SKU)"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Clearable="true"
+                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" />
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+<MudTable Items="PedidosFiltrados" Hover="true" Dense="true" Striped="true">
     <HeaderContent>
-        <MudTh>Canal</MudTh>
-        <MudTh>Pedido Externo</MudTh>
+        <MudTh>Canal / Pedido</MudTh>
         <MudTh>Comprador</MudTh>
         <MudTh>Data</MudTh>
-        <MudTh>Total</MudTh>
+        <MudTh Style="text-align:right">Total</MudTh>
         <MudTh>Status Canal</MudTh>
         <MudTh>ERP Vendas</MudTh>
-        <MudTh>Ações</MudTh>
+        <MudTh>NF-e</MudTh>
+        <MudTh>Rastreio</MudTh>
+        <MudTh Style="text-align:center">Ações</MudTh>
     </HeaderContent>
     <RowTemplate>
-        <MudTd DataLabel="Canal"><b>@context.Channel</b></MudTd>
-        <MudTd DataLabel="Pedido Externo">@context.ExternalOrderId</MudTd>
-        <MudTd DataLabel="Comprador">@(context.BuyerData?.Name ?? "-")</MudTd>
+        <MudTd DataLabel="Canal / Pedido">
+            <b>@context.Channel</b>
+            <MudText Typo="Typo.caption" Class="d-block">#@context.ExternalOrderId</MudText>
+        </MudTd>
+        <MudTd DataLabel="Comprador">
+            @(context.BuyerData?.Name ?? "-")
+            @if (!string.IsNullOrWhiteSpace(context.BuyerData?.Document))
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">@context.BuyerData.Document</MudText>
+            }
+        </MudTd>
         <MudTd DataLabel="Data">@context.PlacedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</MudTd>
-        <MudTd DataLabel="Total">@context.TotalAmount.ToString("C2")</MudTd>
-        <MudTd DataLabel="Status">
-            <MudChip T="string" Size="Size.Small" Color="Color.Info">@context.Status</MudChip>
+        <MudTd DataLabel="Total" Style="text-align:right">
+            <MudTooltip Text="@($"Produtos: {context.SubtotalProdutos:C2} | Frete: {context.ValorFrete:C2} | Desc: {context.ValorDesconto:C2}")">
+                <b>@context.TotalAmount.ToString("C2")</b>
+            </MudTooltip>
+            @if (context.ValorFrete > 0)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">Frete: @context.ValorFrete.ToString("C2")</MudText>
+            }
+        </MudTd>
+        <MudTd DataLabel="Status Canal">
+            <MudChip T="string" Size="Size.Small" Color="@ObterCorStatusCanal(context.Status)">@context.Status</MudChip>
         </MudTd>
         <MudTd DataLabel="ERP Vendas">
             @if (context.JaImportadoNoErp)
             {
-                <MudChip T="string" Size="Size.Small" Color="Color.Success">Importado (#@context.PedidoVendaId)</MudChip>
+                <MudChip T="string" Size="Size.Small" Color="@ObterCorStatusErp(context.PedidoVendaStatus)">
+                    @(context.PedidoVendaNumero ?? $"#{context.PedidoVendaId}")
+                </MudChip>
+                @if (context.PossuiItensSemVinculo)
+                {
+                    <MudTooltip Text="Item(ns) sem vínculo no cadastro de Produtos do ERP">
+                        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">SKU pendente</MudChip>
+                    </MudTooltip>
+                }
+                @if (context.AlertaCancelamentoPendente)
+                {
+                    <MudTooltip Text="@context.MotivoAlerta">
+                        <MudChip T="string" Size="Size.Small" Color="Color.Error" Class="ml-1">Cancelado no canal!</MudChip>
+                    </MudTooltip>
+                }
+            }
+            else if (context.ElegivelImportacaoAutomatica)
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Warning">Pronto p/ importar</MudChip>
             }
             else
             {
-                <MudChip T="string" Size="Size.Small" Color="Color.Warning">Não importado</MudChip>
+                <MudChip T="string" Size="Size.Small" Color="Color.Default">Aguardando pag.</MudChip>
             }
         </MudTd>
-        <MudTd DataLabel="Ações">
-            <MudTooltip Text="Enviar código de rastreio">
+        <MudTd DataLabel="NF-e">
+            @if (!context.JaImportadoNoErp)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary">-</MudText>
+            }
+            else if (!string.IsNullOrWhiteSpace(context.ErroEnvioNotaFiscal))
+            {
+                <MudTooltip Text="@context.ErroEnvioNotaFiscal">
+                    <MudChip T="string" Size="Size.Small" Color="Color.Error">Erro envio #@context.NotaFiscalNumero</MudChip>
+                </MudTooltip>
+            }
+            else if (context.NotaFiscalEnviadaEm.HasValue)
+            {
+                <MudTooltip Text="@($"Enviada em {context.NotaFiscalEnviadaEm.Value.ToLocalTime():dd/MM/yyyy HH:mm}")">
+                    <MudChip T="string" Size="Size.Small" Color="Color.Success">Enviada #@context.NotaFiscalNumero</MudChip>
+                </MudTooltip>
+            }
+            else if (context.NotaFiscalStatus == nameof(StatusNotaFiscal.Autorizada))
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Info">Autorizada (pendente envio)</MudChip>
+            }
+            else if (context.NotaFiscalId.HasValue)
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Warning">@context.NotaFiscalStatus #@context.NotaFiscalNumero</MudChip>
+            }
+            else
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Default">Sem NF-e</MudChip>
+            }
+        </MudTd>
+        <MudTd DataLabel="Rastreio">
+            @if (!string.IsNullOrWhiteSpace(context.CodigoRastreio))
+            {
+                <MudTooltip Text="@($"{context.Transportadora ?? "Transportadora N/I"}")">
+                    <MudChip T="string" Size="Size.Small" Color="Color.Success">@context.CodigoRastreio</MudChip>
+                </MudTooltip>
+            }
+            else
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary">-</MudText>
+            }
+        </MudTd>
+        <MudTd DataLabel="Ações" Style="text-align:center; white-space:nowrap;">
+            <MudTooltip Text="Ver detalhes do pedido">
+                <MudIconButton Icon="@Icons.Material.Filled.Visibility" Size="Size.Small" Color="Color.Default"
+                               OnClick="() => AbrirDetalhesAsync(context)" />
+            </MudTooltip>
+
+            @if (!context.JaImportadoNoErp)
+            {
+                <MudTooltip Text="Importar manualmente para o ERP (como Faturado)">
+                    <MudIconButton Icon="@Icons.Material.Filled.Download" Size="Size.Small" Color="Color.Primary"
+                                   Disabled="_processando"
+                                   OnClick="() => ImportarManualAsync(context)" />
+                </MudTooltip>
+            }
+
+            @if (context.JaImportadoNoErp
+                && context.PedidoVendaId.HasValue
+                && context.PedidoVendaStatus != nameof(StatusPedidoVenda.Cancelado)
+                && context.NotaFiscalStatus != nameof(StatusNotaFiscal.Autorizada))
+            {
+                <MudTooltip Text="Emitir NF-e">
+                    <MudIconButton Icon="@Icons.Material.Filled.ReceiptLong" Size="Size.Small" Color="Color.Secondary"
+                                   Disabled="_processando"
+                                   OnClick="() => EmitirNfeAsync(context)" />
+                </MudTooltip>
+            }
+
+            @if (context.JaImportadoNoErp
+                && context.NotaFiscalStatus == nameof(StatusNotaFiscal.Autorizada)
+                && (!context.NotaFiscalEnviadaEm.HasValue || !string.IsNullOrWhiteSpace(context.ErroEnvioNotaFiscal)))
+            {
+                <MudTooltip Text="Enviar / Reenviar NF-e para o canal">
+                    <MudIconButton Icon="@Icons.Material.Filled.CloudUpload" Size="Size.Small" Color="Color.Info"
+                                   Disabled="_processando"
+                                   OnClick="() => ReenviarNfeAsync(context)" />
+                </MudTooltip>
+            }
+
+            <MudTooltip Text="@(string.IsNullOrWhiteSpace(context.CodigoRastreio) ? "Enviar código de rastreio" : "Atualizar rastreio")">
                 <MudIconButton Icon="@Icons.Material.Filled.LocalShipping" Size="Size.Small" Color="Color.Primary"
+                               Disabled="_processando"
                                OnClick="() => AbrirEnviarRastreioAsync(context)" />
             </MudTooltip>
+
+            @if (context.JaImportadoNoErp
+                && context.PedidoVendaId.HasValue
+                && context.PedidoVendaStatus != nameof(StatusPedidoVenda.Cancelado))
+            {
+                <MudTooltip Text="Cancelar pedido no ERP">
+                    <MudIconButton Icon="@Icons.Material.Filled.Cancel" Size="Size.Small" Color="Color.Error"
+                                   Disabled="_processando"
+                                   OnClick="() => CancelarPedidoNoErpAsync(context)" />
+                </MudTooltip>
+            }
         </MudTd>
     </RowTemplate>
     <NoRecordsContent>
-        <MudText Typo="Typo.body2" Class="pa-4">Nenhum pedido encontrado no hub para esta empresa.</MudText>
+        <MudText Typo="Typo.body2" Class="pa-4">Nenhum pedido encontrado com os filtros aplicados.</MudText>
     </NoRecordsContent>
 </MudTable>
 
@@ -102,15 +287,78 @@
     private bool _carregando;
     private bool _processando;
     private string? _conexaoSelecionada;
+    private string _filtroSituacao = "TODOS";
+    private string _busca = string.Empty;
 
     private List<MarketplaceConnectionDto> _conexoes = new();
     private List<MarketplaceOrderDto> _pedidos = new();
+
+    private IEnumerable<MarketplaceOrderDto> PedidosFiltrados => _pedidos.Where(FiltrarPedido);
 
     protected override async Task OnInitializedAsync()
     {
         _empresaId = CurrentEmpresaService.EmpresaId;
         await CarregarAsync();
     }
+
+    private bool FiltrarPedido(MarketplaceOrderDto p)
+    {
+        if (!string.IsNullOrWhiteSpace(_conexaoSelecionada) && _conexoes.Count > 1 && p.ConnectionId != _conexaoSelecionada)
+            return false;
+
+        switch (_filtroSituacao)
+        {
+            case "AGUARDANDO":
+                if (p.JaImportadoNoErp || EhCancelado(p.Status)) return false;
+                break;
+            case "IMPORTADOS":
+                if (!p.JaImportadoNoErp) return false;
+                break;
+            case "PENDENTE_NFE":
+                if (!EhPendenteNfe(p)) return false;
+                break;
+            case "ALERTAS":
+                if (!TemAlerta(p)) return false;
+                break;
+            case "CANCELADOS":
+                if (!EhCancelado(p.Status) && p.PedidoVendaStatus != nameof(StatusPedidoVenda.Cancelado)) return false;
+                break;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_busca))
+        {
+            var term = _busca.Trim();
+            var match =
+                p.ExternalOrderId.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || (p.PedidoVendaNumero?.Contains(term, StringComparison.OrdinalIgnoreCase) == true)
+                || (p.BuyerData?.Name?.Contains(term, StringComparison.OrdinalIgnoreCase) == true)
+                || (p.BuyerData?.Document?.Contains(term, StringComparison.OrdinalIgnoreCase) == true)
+                || p.Items.Any(i =>
+                    (i.LocalSku?.Contains(term, StringComparison.OrdinalIgnoreCase) == true)
+                    || (i.Sku?.Contains(term, StringComparison.OrdinalIgnoreCase) == true)
+                    || (i.Title?.Contains(term, StringComparison.OrdinalIgnoreCase) == true));
+            if (!match) return false;
+        }
+
+        return true;
+    }
+
+    private static bool EhPendenteNfe(MarketplaceOrderDto p)
+        => p.JaImportadoNoErp
+           && p.PedidoVendaStatus != nameof(StatusPedidoVenda.Cancelado)
+           && (!p.NotaFiscalId.HasValue
+               || p.NotaFiscalStatus != nameof(StatusNotaFiscal.Autorizada)
+               || !p.NotaFiscalEnviadaEm.HasValue
+               || !string.IsNullOrWhiteSpace(p.ErroEnvioNotaFiscal));
+
+    private static bool TemAlerta(MarketplaceOrderDto p)
+        => p.AlertaCancelamentoPendente
+           || p.PossuiItensSemVinculo
+           || !string.IsNullOrWhiteSpace(p.ErroEnvioNotaFiscal);
+
+    private static bool EhCancelado(string? status)
+        => !string.IsNullOrWhiteSpace(status)
+           && status.Contains("CANCELAD", StringComparison.OrdinalIgnoreCase);
 
     private async Task CarregarAsync()
     {
@@ -143,9 +391,19 @@
         try
         {
             var res = await MarketplaceService.SincronizarEImportarPedidosAsync(_empresaId.Value, _conexaoSelecionada);
-            Snackbar.Add(
-                $"Sincronizados: {res.SincronizadosDaApi} | Importados no ERP: {res.ImportadosNoErp} | Já existentes: {res.IgnoradosDuplicados}",
-                Severity.Success);
+            var partes = new List<string>
+            {
+                $"Sincronizados: {res.SincronizadosDaApi}",
+                $"Importados: {res.ImportadosNoErp}",
+                $"Ignorados (status): {res.IgnoradosPorStatus}",
+                $"Já existentes: {res.IgnoradosDuplicados}"
+            };
+            if (res.CanceladosAutomaticamente > 0)
+                partes.Add($"Cancelados auto: {res.CanceladosAutomaticamente}");
+            if (res.AlertasCancelamento > 0)
+                partes.Add($"Alertas cancel.: {res.AlertasCancelamento}");
+
+            Snackbar.Add(string.Join(" | ", partes), res.AlertasCancelamento > 0 ? Severity.Warning : Severity.Success);
             await CarregarAsync();
         }
         catch (Exception ex)
@@ -158,15 +416,148 @@
         }
     }
 
+    private async Task ImportarManualAsync(MarketplaceOrderDto order)
+    {
+        if (_empresaId == null) return;
+        var confirm = await DialogService.ShowMessageBoxAsync(
+            "Importar Pedido Manualmente",
+            $"O pedido #{order.ExternalOrderId} está com status '{order.Status}' na {order.Channel}. Deseja importá-lo mesmo assim para o ERP (como Faturado, com baixa de estoque e Conta a Receber)?",
+            yesText: "Importar",
+            cancelText: "Cancelar");
+
+        if (confirm != true) return;
+
+        _processando = true;
+        try
+        {
+            var pedidoId = await MarketplaceService.ImportarPedidoManualAsync(_empresaId.Value, order.ConnectionId, order.ExternalOrderId);
+            Snackbar.Add($"Pedido #{order.ExternalOrderId} importado com sucesso (ID ERP #{pedidoId}).", Severity.Success);
+            await CarregarAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao importar pedido: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _processando = false;
+        }
+    }
+
+    private async Task EmitirNfeAsync(MarketplaceOrderDto order)
+    {
+        if (!order.PedidoVendaId.HasValue) return;
+        _processando = true;
+        StateHasChanged();
+
+        try
+        {
+            var fiscalResult = await Mediator.Send(new EmitirNotaFiscalCommand
+            {
+                PedidoVendaId = order.PedidoVendaId.Value,
+                Modelo = ModeloDocumentoFiscal.NFe,
+                TransmitirImediatamente = true
+            });
+
+            if (fiscalResult.Sucesso)
+            {
+                Snackbar.Add($"NF-e emitida com sucesso! O envio para a {order.Channel} foi enfileirado automaticamente.", Severity.Success);
+                await CarregarAsync();
+            }
+            else if (fiscalResult.CodigoErro == "DESTINATARIO_INCOMPLETO" && fiscalResult.ClienteId.HasValue)
+            {
+                _processando = false;
+                StateHasChanged();
+                var cliParams = new DialogParameters<CompletarClienteFiscalDialog>
+                {
+                    { x => x.ClienteId, fiscalResult.ClienteId.Value },
+                    { x => x.PedidoVendaId, order.PedidoVendaId.Value },
+                    { x => x.CamposFaltantes, fiscalResult.CamposFaltantes }
+                };
+                var cliDialog = await DialogService.ShowAsync<CompletarClienteFiscalDialog>(
+                    "Completar Cadastro para NF-e", cliParams, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+                var cliResult = await cliDialog.Result;
+                if (cliResult != null && !cliResult.Canceled)
+                {
+                    await EmitirNfeAsync(order);
+                }
+            }
+            else
+            {
+                Snackbar.Add($"Falha ao emitir NF-e: {fiscalResult.Mensagem}", Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao emitir NF-e: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _processando = false;
+        }
+    }
+
+    private async Task ReenviarNfeAsync(MarketplaceOrderDto order)
+    {
+        if (_empresaId == null) return;
+        _processando = true;
+        try
+        {
+            var res = await MarketplaceService.EnviarNotaFiscalPorPedidoMarketplaceAsync(
+                _empresaId.Value,
+                order.ConnectionId,
+                order.ExternalOrderId,
+                forcarReenvio: true);
+
+            Snackbar.Add(res.Mensagem, res.Sucesso ? Severity.Success : Severity.Error);
+            await CarregarAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao enviar NF-e: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _processando = false;
+        }
+    }
+
+    private async Task AbrirDetalhesAsync(MarketplaceOrderDto order)
+    {
+        var parameters = new DialogParameters<DetalhesPedidoMarketplaceDialog>
+        {
+            { x => x.Pedido, order }
+        };
+        await DialogService.ShowAsync<DetalhesPedidoMarketplaceDialog>(
+            $"Pedido #{order.ExternalOrderId}",
+            parameters,
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+    }
+
     private async Task AbrirEnviarRastreioAsync(MarketplaceOrderDto order)
     {
         if (_empresaId == null) return;
+        var conn = _conexoes.FirstOrDefault(c => c.Id == order.ConnectionId);
+        bool temStatusEnviado = false;
+        if (conn?.Metadata != null && conn.Metadata.TryGetValue("trayEnviadoStatusId", out var elem))
+        {
+            if (elem.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(elem.GetString()))
+                temStatusEnviado = true;
+            else if (elem.ValueKind == JsonValueKind.Number)
+                temStatusEnviado = true;
+        }
+
         var parameters = new DialogParameters<EnviarRastreioDialog>
         {
             { x => x.EmpresaId, _empresaId.Value },
             { x => x.ConnectionId, order.ConnectionId },
             { x => x.ExternalOrderId, order.ExternalOrderId },
-            { x => x.Channel, order.Channel }
+            { x => x.Channel, order.Channel },
+            { x => x.InitialTrackingCode, order.CodigoRastreio },
+            { x => x.InitialCarrier, order.Transportadora },
+            { x => x.InitialTrackingUrl, order.UrlRastreio },
+            { x => x.InitialSendingDate, order.DataEnvioRastreio },
+            { x => x.TemStatusEnviadoConfigurado, temStatusEnviado }
         };
         var dialog = await DialogService.ShowAsync<EnviarRastreioDialog>("Enviar Rastreio", parameters);
         var result = await dialog.Result;
@@ -175,4 +566,55 @@
             await CarregarAsync();
         }
     }
+
+    private async Task CancelarPedidoNoErpAsync(MarketplaceOrderDto order)
+    {
+        if (_empresaId == null || !order.PedidoVendaId.HasValue) return;
+        var avisoExtra = !string.IsNullOrWhiteSpace(order.MotivoAlerta) ? $"\n\nAlerta: {order.MotivoAlerta}" : string.Empty;
+        var confirm = await DialogService.ShowMessageBoxAsync(
+            "Cancelar Pedido no ERP",
+            $"Deseja cancelar o pedido ERP {order.PedidoVendaNumero ?? $"#{order.PedidoVendaId}"} (ref. {order.Channel} #{order.ExternalOrderId})? Estoque e Contas a Receber serão estornados automaticamente se não houver baixa financeira ou NF-e autorizada.{avisoExtra}",
+            yesText: "Cancelar Pedido",
+            cancelText: "Voltar");
+
+        if (confirm != true) return;
+
+        _processando = true;
+        try
+        {
+            await MarketplaceService.CancelarPedidoMarketplaceNoErpAsync(
+                _empresaId.Value,
+                order.PedidoVendaId.Value,
+                $"Cancelado manualmente via tela Pedidos Marketplace ({order.Channel} #{order.ExternalOrderId})");
+
+            Snackbar.Add("Pedido cancelado no ERP e estornos aplicados com sucesso.", Severity.Success);
+            await CarregarAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Não foi possível cancelar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _processando = false;
+        }
+    }
+
+    private static Color ObterCorStatusCanal(string? status)
+    {
+        if (string.IsNullOrWhiteSpace(status)) return Color.Default;
+        var upper = status.ToUpperInvariant();
+        if (upper.Contains("CANCELAD")) return Color.Error;
+        if (upper.Contains("ENVIADO") || upper.Contains("ENTREGUE") || upper.Contains("FINALIZADO")) return Color.Success;
+        if (upper.Contains("A ENVIAR") || upper.Contains("APROVAD") || upper.Contains("PAGO")) return Color.Info;
+        return Color.Warning;
+    }
+
+    private static Color ObterCorStatusErp(string? status) => status switch
+    {
+        nameof(StatusPedidoVenda.Faturado) => Color.Success,
+        nameof(StatusPedidoVenda.Cancelado) => Color.Error,
+        nameof(StatusPedidoVenda.Aprovado) => Color.Info,
+        _ => Color.Default
+    };
 }

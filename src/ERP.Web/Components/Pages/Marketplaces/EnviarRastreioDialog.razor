@@ -1,4 +1,6 @@
+@using System.Globalization
 @using ERP.Application.Marketplaces
+@using ERP.Application.Marketplaces.DTOs
 @inject IMarketplaceIntegracaoService MarketplaceService
 @inject ISnackbar Snackbar
 
@@ -13,10 +15,44 @@
         <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
             Pedido Externo: <b>@ExternalOrderId</b>
         </MudText>
-        <MudTextField T="string" @bind-Value="_trackingCode" Label="Código de Rastreio" Variant="Variant.Outlined"
-                      Required="true" Placeholder="Ex: AA123456789BR" Class="mb-3" />
-        <MudTextField T="string" @bind-Value="_carrier" Label="Transportadora (opcional)" Variant="Variant.Outlined"
-                      Placeholder="Ex: Correios, Jadlog, Total Express" />
+
+        @if (!TemStatusEnviadoConfigurado && Channel.Equals("TRAY", StringComparison.OrdinalIgnoreCase))
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                Nenhum <b>Status "Enviado"</b> foi configurado nesta conexão Tray. Configure em Conexões → Configurar para atualizar o status automaticamente.
+            </MudAlert>
+        }
+
+        <MudGrid>
+            <MudItem xs="12">
+                <MudTextField T="string" @bind-Value="_trackingCode" Label="Código de Rastreio"
+                              Variant="Variant.Outlined" Margin="Margin.Dense"
+                              Required="true" Placeholder="Ex: AA123456789BR" />
+            </MudItem>
+            <MudItem xs="12" sm="7">
+                <MudTextField T="string" @bind-Value="_carrier" Label="Transportadora (opcional)"
+                              Variant="Variant.Outlined" Margin="Margin.Dense"
+                              Placeholder="Ex: Correios, Jadlog, Total Express" />
+            </MudItem>
+            <MudItem xs="12" sm="5">
+                <MudDatePicker Label="Data de Envio" @bind-Date="_sendingDate"
+                               Variant="Variant.Outlined" Margin="Margin.Dense"
+                               DateFormat="dd/MM/yyyy" Editable="true" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField T="string" @bind-Value="_trackingUrl" Label="URL de Rastreio (opcional)"
+                              Variant="Variant.Outlined" Margin="Margin.Dense"
+                              Placeholder="https://rastreamento.correios.com.br/..." />
+            </MudItem>
+            @if (Channel.Equals("TRAY", StringComparison.OrdinalIgnoreCase))
+            {
+                <MudItem xs="12">
+                    <MudCheckBox T="bool" @bind-Value="_markAsShipped" Color="Color.Primary"
+                                 Disabled="@(!TemStatusEnviadoConfigurado)"
+                                 Label="Marcar pedido como 'Enviado' na Tray automaticamente" />
+                </MudItem>
+            }
+        </MudGrid>
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="Cancelar" Disabled="_enviando">Cancelar</MudButton>
@@ -33,10 +69,27 @@
     [Parameter] public string ConnectionId { get; set; } = string.Empty;
     [Parameter] public string ExternalOrderId { get; set; } = string.Empty;
     [Parameter] public string Channel { get; set; } = string.Empty;
+    [Parameter] public string? InitialTrackingCode { get; set; }
+    [Parameter] public string? InitialCarrier { get; set; }
+    [Parameter] public string? InitialTrackingUrl { get; set; }
+    [Parameter] public DateTime? InitialSendingDate { get; set; }
+    [Parameter] public bool TemStatusEnviadoConfigurado { get; set; }
 
     private string _trackingCode = string.Empty;
     private string? _carrier;
+    private string? _trackingUrl;
+    private DateTime? _sendingDate = DateTime.Today;
+    private bool _markAsShipped = true;
     private bool _enviando;
+
+    protected override void OnInitialized()
+    {
+        _trackingCode = InitialTrackingCode ?? string.Empty;
+        _carrier = InitialCarrier;
+        _trackingUrl = InitialTrackingUrl;
+        _sendingDate = InitialSendingDate?.ToLocalTime().Date ?? DateTime.Today;
+        _markAsShipped = TemStatusEnviadoConfigurado;
+    }
 
     private async Task EnviarAsync()
     {
@@ -44,12 +97,20 @@
         _enviando = true;
         try
         {
+            var req = new EnviarRastreioRequestDto
+            {
+                TrackingCode = _trackingCode.Trim(),
+                Carrier = string.IsNullOrWhiteSpace(_carrier) ? null : _carrier.Trim(),
+                TrackingUrl = string.IsNullOrWhiteSpace(_trackingUrl) ? null : _trackingUrl.Trim(),
+                SendingDate = (_sendingDate ?? DateTime.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                MarkAsShipped = _markAsShipped && TemStatusEnviadoConfigurado
+            };
+
             await MarketplaceService.EnviarRastreioAsync(
                 EmpresaId,
                 ConnectionId,
                 ExternalOrderId,
-                _trackingCode.Trim(),
-                string.IsNullOrWhiteSpace(_carrier) ? null : _carrier.Trim());
+                req);
 
             Snackbar.Add("Código de rastreio enviado ao marketplace com sucesso.", Severity.Success);
             MudDialog.Close(DialogResult.Ok(true));

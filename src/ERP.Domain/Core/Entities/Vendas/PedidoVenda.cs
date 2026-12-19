@@ -44,6 +44,7 @@ public class PedidoVenda : BaseEmpresaEntity, IAggregateRoot
     public TipoDescontoVenda DescontoTipo { get; set; } = TipoDescontoVenda.Valor;
     public decimal DescontoGeral { get; set; }
     public decimal ValorDesconto { get; set; }
+    public decimal ValorFrete { get; set; }
     public decimal ValorTotal { get; set; }
 
     public string? Observacao { get; set; }

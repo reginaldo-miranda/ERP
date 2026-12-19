@@ -23,6 +23,8 @@ builder.Services.AddHostedService<ERP.Infrastructure.Services.EstoqueNotificacao
 builder.Services.AddHostedService<ERP.Infrastructure.Services.Marketplaces.MarketplacePedidosSyncBackgroundService>();
 builder.Services.AddHostedService(sp =>
     sp.GetRequiredService<ERP.Infrastructure.Services.Marketplaces.MarketplaceEstoqueSyncBackgroundService>());
+builder.Services.AddHostedService(sp =>
+    sp.GetRequiredService<ERP.Infrastructure.Services.Marketplaces.MarketplaceNotaFiscalSyncBackgroundService>());
 
 // MudBlazor Services
 builder.Services.AddMudServices();

@@ -4459,6 +4459,9 @@ namespace ERP.Infrastructure.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<bool>("AlertaCancelamentoPendente")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTime?>("AlteradoEm")
                         .HasColumnType("timestamp with time zone");
 
@@ -4473,6 +4476,10 @@ namespace ERP.Infrastructure.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
+                    b.Property<string>("CodigoRastreio")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
                     b.Property<string>("ConnectionId")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -4484,8 +4491,19 @@ namespace ERP.Infrastructure.Migrations
                     b.Property<string>("CriadoPor")
                         .HasColumnType("text");
 
+                    b.Property<DateTime?>("DataEnvioRastreio")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("EmpresaId")
                         .HasColumnType("integer");
+
+                    b.Property<string>("ErroEnvioNotaFiscal")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ExternalInvoiceId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<string>("ExternalOrderId")
                         .IsRequired()
@@ -4495,12 +4513,41 @@ namespace ERP.Infrastructure.Migrations
                     b.Property<DateTime>("ImportadoEm")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("MotivoAlerta")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("NotaFiscalEnviadaEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("NotaFiscalId")
+                        .HasColumnType("integer");
+
                     b.Property<int>("PedidoVendaId")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("PossuiItensSemVinculo")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("StatusCanal")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Transportadora")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("UrlRastreio")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.HasKey("Id");
 
+                    b.HasIndex("NotaFiscalId");
+
                     b.HasIndex("PedidoVendaId");
+
+                    b.HasIndex("EmpresaId", "PedidoVendaId");
 
                     b.HasIndex("EmpresaId", "ConnectionId", "ExternalOrderId")
                         .IsUnique();
@@ -5794,6 +5841,12 @@ namespace ERP.Infrastructure.Migrations
                     b.Property<decimal>("ValorDesconto")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("ValorFrete")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m);
 
                     b.Property<decimal>("ValorTotal")
                         .HasPrecision(18, 2)
@@ -7368,6 +7421,11 @@ namespace ERP.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("ERP.Domain.Core.Entities.Fiscal.NotaFiscal", "NotaFiscal")
+                        .WithMany()
+                        .HasForeignKey("NotaFiscalId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("ERP.Domain.Core.Entities.Vendas.PedidoVenda", "PedidoVenda")
                         .WithMany()
                         .HasForeignKey("PedidoVendaId")
@@ -7375,6 +7433,8 @@ namespace ERP.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Empresa");
+
+                    b.Navigation("NotaFiscal");
 
                     b.Navigation("PedidoVenda");
                 });

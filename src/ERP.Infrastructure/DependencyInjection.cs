@@ -25,6 +25,7 @@ public static class DependencyInjection
         // Interceptors
         services.AddScoped<AuditableEntityInterceptor>();
         services.AddSingleton<MarketplaceEstoqueSyncInterceptor>();
+        services.AddSingleton<MarketplaceNotaFiscalSyncInterceptor>();
 
         // DbContext
         var connectionString = configuration.GetConnectionString("DefaultConnection")
@@ -35,7 +36,8 @@ public static class DependencyInjection
             options.UseNpgsql(connectionString);
             options.AddInterceptors(
                 sp.GetRequiredService<AuditableEntityInterceptor>(),
-                sp.GetRequiredService<MarketplaceEstoqueSyncInterceptor>());
+                sp.GetRequiredService<MarketplaceEstoqueSyncInterceptor>(),
+                sp.GetRequiredService<MarketplaceNotaFiscalSyncInterceptor>());
         });
 
         services.AddScoped<IApplicationDbContext>(provider => provider.GetRequiredService<ApplicationDbContext>());
@@ -158,6 +160,10 @@ public static class DependencyInjection
         services.AddSingleton<ERP.Infrastructure.Services.Marketplaces.MarketplaceEstoqueSyncBackgroundService>();
         services.AddSingleton<ERP.Application.Marketplaces.IMarketplaceEstoqueSyncNotifier>(sp =>
             sp.GetRequiredService<ERP.Infrastructure.Services.Marketplaces.MarketplaceEstoqueSyncBackgroundService>());
+
+        services.AddSingleton<ERP.Infrastructure.Services.Marketplaces.MarketplaceNotaFiscalSyncBackgroundService>();
+        services.AddSingleton<ERP.Application.Marketplaces.IMarketplaceNotaFiscalSyncNotifier>(sp =>
+            sp.GetRequiredService<ERP.Infrastructure.Services.Marketplaces.MarketplaceNotaFiscalSyncBackgroundService>());
 
         return services;
     }

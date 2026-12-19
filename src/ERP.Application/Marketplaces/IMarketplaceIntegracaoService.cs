@@ -29,6 +29,11 @@ public interface IMarketplaceIntegracaoService
     Task SincronizarEstoqueProdutoAsync(int empresaId, int produtoId, CancellationToken ct = default);
 
     Task<List<MarketplaceOrderDto>> ListarPedidosHubAsync(int empresaId, string? connectionId = null, CancellationToken ct = default);
-    Task<ImportacaoPedidosResultadoDto> SincronizarEImportarPedidosAsync(int empresaId, string connectionId, CancellationToken ct = default);
-    Task EnviarRastreioAsync(int empresaId, string connectionId, string externalOrderId, string trackingCode, string? carrier = null, CancellationToken ct = default);
+    Task<ImportacaoPedidosResultadoDto> SincronizarEImportarPedidosAsync(int empresaId, string connectionId, DateTime? updatedSince = null, CancellationToken ct = default);
+    Task<int> ImportarPedidoManualAsync(int empresaId, string connectionId, string externalOrderId, CancellationToken ct = default);
+    Task ProcessarEventoPedidoWebhookAsync(string tenantId, string connectionId, string channel, string externalOrderId, MarketplaceOrderDto? order, CancellationToken ct = default);
+    Task EnviarRastreioAsync(int empresaId, string connectionId, string externalOrderId, EnviarRastreioRequestDto request, CancellationToken ct = default);
+    Task<EnviarNotaFiscalResultDto> EnviarNotaFiscalPedidoAsync(int empresaId, int notaFiscalId, bool forcarReenvio = false, CancellationToken ct = default);
+    Task<EnviarNotaFiscalResultDto> EnviarNotaFiscalPorPedidoMarketplaceAsync(int empresaId, string connectionId, string externalOrderId, bool forcarReenvio = false, CancellationToken ct = default);
+    Task<bool> CancelarPedidoMarketplaceNoErpAsync(int empresaId, int pedidoVendaId, string motivo, CancellationToken ct = default);
 }

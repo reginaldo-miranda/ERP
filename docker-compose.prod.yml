@@ -73,6 +73,7 @@ services:
       TRAY_CONSUMER_SECRET: ${TRAY_CONSUMER_SECRET:-}
       TRAY_DAILY_REQUEST_CAP: ${TRAY_DAILY_REQUEST_CAP:-9500}
       ERP_PUBLIC_URL: ${ERP_PUBLIC_URL:-https://erp.netuno.com.br}
+      ERP_INTERNAL_URL: ${ERP_INTERNAL_URL:-http://erp-web:5000}
       TRAY_CALLBACK_PUBLIC_URL: ${TRAY_CALLBACK_PUBLIC_URL:-https://erp.netuno.com.br/integracoes/tray/callback}
 
   erp-web:

@@ -20,6 +20,7 @@ public class PedidoVendaConfiguration : IEntityTypeConfiguration<PedidoVenda>
         builder.Property(p => p.ValorBruto).HasPrecision(18, 2);
         builder.Property(p => p.DescontoGeral).HasPrecision(18, 4);
         builder.Property(p => p.ValorDesconto).HasPrecision(18, 2);
+        builder.Property(p => p.ValorFrete).HasPrecision(18, 2).HasDefaultValue(0m);
         builder.Property(p => p.ValorTotal).HasPrecision(18, 2);
 
         builder.HasOne(p => p.Cliente)

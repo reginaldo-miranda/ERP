@@ -128,20 +128,65 @@ public class EmitirNotaFiscalCommandHandler : IRequestHandler<EmitirNotaFiscalCo
                 .FirstOrDefaultAsync(f => f.PedidoVendaId == pedido.Id && f.EmpresaId == empresaId, cancellationToken);
             faturamentoId = faturamento?.Id;
 
-            foreach (var itemPedido in pedido.Itens.Where(i => i.TipoItem == TipoItemVenda.Produto))
+            var itensProdutoPedido = pedido.Itens.Where(i => i.TipoItem == TipoItemVenda.Produto).ToList();
+            decimal baseTotalItens = itensProdutoPedido.Sum(i => Math.Max(0m, i.SubTotal));
+            decimal somaDescontoItens = itensProdutoPedido.Sum(i => i.ValorDesconto);
+            decimal descontoGeralRestante = Math.Max(0m, pedido.ValorDesconto - somaDescontoItens);
+            decimal freteRestante = Math.Max(0m, pedido.ValorFrete);
+            decimal descontoRestante = descontoGeralRestante;
+
+            for (int idx = 0; idx < itensProdutoPedido.Count; idx++)
             {
+                var itemPedido = itensProdutoPedido[idx];
+                bool ehUltimo = idx == itensProdutoPedido.Count - 1;
+
+                decimal freteItem = 0m;
+                if (pedido.ValorFrete > 0)
+                {
+                    if (ehUltimo)
+                    {
+                        freteItem = Math.Max(0m, Math.Round(freteRestante, 2));
+                    }
+                    else
+                    {
+                        var proporcao = baseTotalItens > 0
+                            ? Math.Max(0m, itemPedido.SubTotal) / baseTotalItens
+                            : 1m / itensProdutoPedido.Count;
+                        freteItem = Math.Round(pedido.ValorFrete * proporcao, 2);
+                        freteRestante -= freteItem;
+                    }
+                }
+
+                decimal descontoItem = itemPedido.ValorDesconto;
+                if (descontoGeralRestante > 0)
+                {
+                    if (ehUltimo)
+                    {
+                        descontoItem += Math.Max(0m, Math.Round(descontoRestante, 2));
+                    }
+                    else
+                    {
+                        var proporcao = baseTotalItens > 0
+                            ? Math.Max(0m, itemPedido.SubTotal) / baseTotalItens
+                            : 1m / itensProdutoPedido.Count;
+                        var rateioDesc = Math.Round(descontoGeralRestante * proporcao, 2);
+                        descontoItem += rateioDesc;
+                        descontoRestante -= rateioDesc;
+                    }
+                }
+
                 itensCalculo.Add(new CalculoItemInputDto
                 {
                     ProdutoId = itemPedido.ProdutoId,
-                    Codigo = itemPedido.Produto?.Codigo ?? $"PRD-{itemPedido.ProdutoId}",
-                    Descricao = itemPedido.Produto?.Nome ?? "Produto",
+                    Codigo = itemPedido.Produto?.Codigo ?? $"PRD-{itemPedido.ProdutoId ?? 0}",
+                    Descricao = !string.IsNullOrWhiteSpace(itemPedido.Produto?.Nome) ? itemPedido.Produto.Nome : (string.IsNullOrWhiteSpace(itemPedido.Descricao) ? "Produto" : itemPedido.Descricao),
                     Ncm = itemPedido.Produto?.Ncm ?? "00000000",
                     Cfop = itemPedido.Produto?.Cfop ?? (ufDestino == empresa.Uf ? "5102" : "6102"),
                     UnidadeMedida = "UN",
                     Quantidade = itemPedido.Quantidade,
                     ValorUnitario = itemPedido.PrecoUnitario,
-                    Desconto = itemPedido.ValorDesconto,
-                    Frete = 0,
+                    Desconto = descontoItem,
+                    Frete = freteItem,
                     Seguro = 0,
                     OutrasDespesas = 0,
                     OrigemMercadoria = 0

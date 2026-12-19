@@ -94,7 +94,7 @@ else
                             <MudTextField @bind-Value="_manualTenantId" Label="Tenant ID" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" />
                             <MudTextField @bind-Value="_manualTenantName" Label="Nome do Tenant" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" />
                             <MudTextField @bind-Value="_manualApiKey" Label="X-Api-Key" Variant="Variant.Outlined" Margin="Margin.Dense" InputType="InputType.Password" Class="mb-2" />
-                            <MudSwitch @bind-Value="_syncAuto" Color="Color.Primary" Label="Importar pedidos automaticamente (5 min)" Class="mb-2" />
+                            <MudSwitch @bind-Value="_syncAuto" Color="Color.Primary" Label="Importar pedidos automaticamente (15 min + Webhook)" Class="mb-2" />
                             <MudButton Variant="Variant.Outlined" Color="Color.Secondary" OnClick="SalvarManualAsync" Disabled="_processando">
                                 Salvar Configuração
                             </MudButton>
@@ -136,6 +136,21 @@ else
 
                             @if (_canalSelecionado == "TRAY")
                             {
+                                <MudItem xs="12">
+                                    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
+                                        <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+                                            <div>
+                                                <b>URL de Webhook (Notificações Tray):</b><br />
+                                                <code style="word-break:break-all;">@ObterWebhookTrayUrl()</code>
+                                            </div>
+                                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                                                       StartIcon="@Icons.Material.Filled.ContentCopy"
+                                                       OnClick="CopiarWebhookTrayUrlAsync">
+                                                Copiar
+                                            </MudButton>
+                                        </div>
+                                    </MudAlert>
+                                </MudItem>
                                 <MudItem xs="12">
                                     <MudTextField @bind-Value="_trayStoreUrl"
                                                   Label="URL ou ID da Loja Tray"
@@ -397,6 +412,22 @@ else
 
     private string ObterRedirectUri()
         => $"{Navigation.BaseUri.TrimEnd('/')}/integracoes/oauth/callback";
+
+    private string ObterWebhookTrayUrl()
+        => $"{Navigation.BaseUri.TrimEnd('/')}/integracoes/webhooks/tray";
+
+    private async Task CopiarWebhookTrayUrlAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", ObterWebhookTrayUrl());
+            Snackbar.Add("URL do webhook copiada para a área de transferência!", Severity.Success);
+        }
+        catch
+        {
+            Snackbar.Add($"Copie manualmente: {ObterWebhookTrayUrl()}", Severity.Info);
+        }
+    }
 
     private async Task ConectarTrayManualAsync()
     {

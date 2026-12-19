@@ -10,13 +10,28 @@ public class PedidoMarketplaceImportadoConfiguration : IEntityTypeConfiguration<
     {
         builder.ToTable("PedidosMarketplaceImportados");
         builder.HasIndex(e => new { e.EmpresaId, e.ConnectionId, e.ExternalOrderId }).IsUnique();
+        builder.HasIndex(e => new { e.EmpresaId, e.PedidoVendaId });
+
         builder.Property(e => e.ConnectionId).HasMaxLength(100).IsRequired();
         builder.Property(e => e.Channel).HasMaxLength(50).IsRequired();
         builder.Property(e => e.ExternalOrderId).HasMaxLength(120).IsRequired();
+
+        builder.Property(e => e.StatusCanal).HasMaxLength(100);
+        builder.Property(e => e.ExternalInvoiceId).HasMaxLength(100);
+        builder.Property(e => e.ErroEnvioNotaFiscal).HasMaxLength(500);
+        builder.Property(e => e.CodigoRastreio).HasMaxLength(120);
+        builder.Property(e => e.Transportadora).HasMaxLength(120);
+        builder.Property(e => e.UrlRastreio).HasMaxLength(500);
+        builder.Property(e => e.MotivoAlerta).HasMaxLength(500);
 
         builder.HasOne(e => e.PedidoVenda)
             .WithMany()
             .HasForeignKey(e => e.PedidoVendaId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasOne(e => e.NotaFiscal)
+            .WithMany()
+            .HasForeignKey(e => e.NotaFiscalId)
+            .OnDelete(DeleteBehavior.SetNull);
     }
 }

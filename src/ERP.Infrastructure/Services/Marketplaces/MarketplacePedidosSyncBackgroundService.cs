@@ -8,8 +8,8 @@ using Microsoft.Extensions.Logging;
 namespace ERP.Infrastructure.Services.Marketplaces;
 
 /// <summary>
-/// Job periódico isolado que sincroniza pedidos das conexões ativas na api_integracoes
-/// para o módulo de Vendas do ERP, sem duplicar pedidos já importados.
+/// Job periódico incremental (rede de segurança de 15 min) que sincroniza pedidos
+/// das conexões ativas na api_integracoes para o módulo de Vendas do ERP.
 /// </summary>
 public class MarketplacePedidosSyncBackgroundService : BackgroundService
 {
@@ -39,7 +39,7 @@ public class MarketplacePedidosSyncBackgroundService : BackgroundService
                 _logger.LogWarning(ex, "Erro no ciclo periódico de sincronização de pedidos de marketplace.");
             }
 
-            await Task.Delay(TimeSpan.FromMinutes(5), stoppingToken);
+            await Task.Delay(TimeSpan.FromMinutes(15), stoppingToken);
         }
     }
 
@@ -53,22 +53,23 @@ public class MarketplacePedidosSyncBackgroundService : BackgroundService
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(c => c.Ativo && c.SincronizarPedidosAuto)
-            .Select(c => c.EmpresaId)
+            .Select(c => new { c.EmpresaId, c.UltimaSincronizacaoPedidos })
             .ToListAsync(ct);
 
-        foreach (var empresaId in empresas)
+        foreach (var emp in empresas)
         {
             try
             {
-                var conexoes = await integracao.ListarConexoesAsync(empresaId, ct);
+                var updatedSince = emp.UltimaSincronizacaoPedidos?.AddMinutes(-15);
+                var conexoes = await integracao.ListarConexoesAsync(emp.EmpresaId, ct);
                 foreach (var conn in conexoes.Where(c => c.Status == "CONNECTED"))
                 {
-                    await integracao.SincronizarEImportarPedidosAsync(empresaId, conn.Id, ct);
+                    await integracao.SincronizarEImportarPedidosAsync(emp.EmpresaId, conn.Id, updatedSince, ct);
                 }
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Falha ao sincronizar pedidos da empresa {EmpresaId}.", empresaId);
+                _logger.LogWarning(ex, "Falha ao sincronizar pedidos da empresa {EmpresaId}.", emp.EmpresaId);
             }
         }
     }
