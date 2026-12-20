@@ -1,0 +1,158 @@
+@using ERP.Application.Fiscal.Commands
+@using ERP.Application.Marketplaces.DTOs
+@using ERP.Domain.Core.Enums
+@using ERP.Web.Components.Pages.Fiscal
+@using MediatR
+@inject IMediator Mediator
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<MudDialog MaxWidth="MaxWidth.Large" FullWidth="true">
+    <TitleContent>
+        <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+            <div class="d-flex align-center">
+                <MudIcon Icon="@Icons.Material.Filled.ReceiptLong" Color="Color.Secondary" Class="mr-2" />
+                <MudText Typo="Typo.h6">Resultado da Emissão de NF-e em Lote</MudText>
+            </div>
+            <div class="d-flex gap-2">
+                <MudChip T="string" Size="Size.Small" Color="Color.Success">
+                    Autorizadas: @Resultados.Count(r => r.Situacao == "Autorizada")
+                </MudChip>
+                <MudChip T="string" Size="Size.Small" Color="Color.Default">
+                    Ignorados: @Resultados.Count(r => r.Situacao == "Ignorado")
+                </MudChip>
+                <MudChip T="string" Size="Size.Small" Color="Color.Error">
+                    Erros: @Resultados.Count(r => r.Situacao == "Erro")
+                </MudChip>
+            </div>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        <MudTable Items="Resultados" Dense="true" Hover="true" Striped="true" Elevation="0" Outlined="true">
+            <HeaderContent>
+                <MudTh>Pedido</MudTh>
+                <MudTh>Cliente</MudTh>
+                <MudTh>Situação</MudTh>
+                <MudTh>Detalhe / Mensagem</MudTh>
+                <MudTh Style="text-align:center;">Ação</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Pedido" Style="white-space:nowrap;">
+                    <b>@context.Channel</b> #@context.ExternalOrderId
+                    @if (!string.IsNullOrWhiteSpace(context.PedidoVendaNumero))
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">@context.PedidoVendaNumero</MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Cliente">@(context.ClienteNome ?? "-")</MudTd>
+                <MudTd DataLabel="Situação">
+                    <MudChip T="string" Size="Size.Small" Color="@ObterCorSituacao(context.Situacao)">
+                        @context.Situacao
+                    </MudChip>
+                </MudTd>
+                <MudTd DataLabel="Detalhe / Mensagem">
+                    <MudText Typo="Typo.body2">@context.Mensagem</MudText>
+                </MudTd>
+                <MudTd DataLabel="Ação" Style="text-align:center; white-space:nowrap;">
+                    @if (context.Situacao == "Erro"
+                        && context.CodigoErro == "DESTINATARIO_INCOMPLETO"
+                        && context.ClienteId.HasValue
+                        && context.PedidoVendaId.HasValue)
+                    {
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
+                                   StartIcon="@Icons.Material.Filled.Edit"
+                                   Disabled="_emitindo"
+                                   OnClick="() => CompletarEEmitirAsync(context)">
+                            Completar e Emitir
+                        </MudButton>
+                    }
+                    else
+                    {
+                        <span>-</span>
+                    }
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Fechar" Variant="Variant.Filled" Color="Color.Primary" Disabled="_emitindo">Fechar</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = null!;
+    [Parameter] public List<ItemResultadoLoteNfeDto> Resultados { get; set; } = new();
+
+    private bool _emitindo;
+
+    private async Task CompletarEEmitirAsync(ItemResultadoLoteNfeDto item)
+    {
+        if (!item.ClienteId.HasValue || !item.PedidoVendaId.HasValue) return;
+
+        var cliParams = new DialogParameters<CompletarClienteFiscalDialog>
+        {
+            { x => x.ClienteId, item.ClienteId.Value },
+            { x => x.PedidoVendaId, item.PedidoVendaId.Value },
+            { x => x.CamposFaltantes, item.CamposFaltantes }
+        };
+
+        var cliDialog = await DialogService.ShowAsync<CompletarClienteFiscalDialog>(
+            "Completar Cadastro para NF-e",
+            cliParams,
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+
+        var cliResult = await cliDialog.Result;
+        if (cliResult == null || cliResult.Canceled) return;
+
+        _emitindo = true;
+        StateHasChanged();
+
+        try
+        {
+            var fiscalResult = await Mediator.Send(new EmitirNotaFiscalCommand
+            {
+                PedidoVendaId = item.PedidoVendaId.Value,
+                Modelo = ModeloDocumentoFiscal.NFe,
+                TransmitirImediatamente = true
+            });
+
+            if (fiscalResult.Sucesso)
+            {
+                item.Situacao = "Autorizada";
+                item.NotaFiscalId = fiscalResult.NotaFiscalId;
+                item.CodigoErro = null;
+                item.CamposFaltantes = new();
+                item.Mensagem = $"NF-e #{fiscalResult.NotaFiscalId} emitida com sucesso e enfileirada para envio ao canal.";
+                Snackbar.Add($"NF-e emitida para pedido #{item.ExternalOrderId}!", Severity.Success);
+            }
+            else
+            {
+                item.Situacao = "Erro";
+                item.CodigoErro = fiscalResult.CodigoErro;
+                item.ClienteId = fiscalResult.ClienteId ?? item.ClienteId;
+                item.CamposFaltantes = fiscalResult.CamposFaltantes ?? new();
+                item.Mensagem = fiscalResult.Mensagem;
+                Snackbar.Add($"Falha ao emitir NF-e para #{item.ExternalOrderId}: {fiscalResult.Mensagem}", Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            item.Mensagem = ex.Message;
+            Snackbar.Add($"Erro ao emitir NF-e: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _emitindo = false;
+            StateHasChanged();
+        }
+    }
+
+    private static Color ObterCorSituacao(string situacao) => situacao switch
+    {
+        "Autorizada" => Color.Success,
+        "Erro" => Color.Error,
+        _ => Color.Default
+    };
+
+    private void Fechar() => MudDialog.Close(DialogResult.Ok(true));
+}

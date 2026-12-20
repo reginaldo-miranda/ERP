@@ -1,4 +1,6 @@
 using System.Text.Json.Serialization;
+using ERP.Application.Fiscal.DTOs;
+using ERP.Domain.Core.Enums;
 
 namespace ERP.Application.Marketplaces.DTOs;
 
@@ -293,6 +295,11 @@ public class MarketplaceOrderDto
     public string? UrlRastreio { get; set; }
     public DateTime? DataEnvioRastreio { get; set; }
 
+    public StatusExpedicaoMarketplace StatusExpedicao { get; set; } = StatusExpedicaoMarketplace.Pendente;
+    public DateTime? PickingImpressoEm { get; set; }
+    public DateTime? DanfeImpressaEm { get; set; }
+    public DateTime? DespachadoEm { get; set; }
+
     public bool PossuiItensSemVinculo { get; set; }
     public bool AlertaCancelamentoPendente { get; set; }
     public string? MotivoAlerta { get; set; }
@@ -354,4 +361,19 @@ public class ImportacaoPedidosResultadoDto
     public int IgnoradosPorStatus { get; set; }
     public int CanceladosAutomaticamente { get; set; }
     public int AlertasCancelamento { get; set; }
+}
+
+public class ItemResultadoLoteNfeDto
+{
+    public string ExternalOrderId { get; set; } = string.Empty;
+    public string Channel { get; set; } = string.Empty;
+    public int? PedidoVendaId { get; set; }
+    public string? PedidoVendaNumero { get; set; }
+    public string? ClienteNome { get; set; }
+    public string Situacao { get; set; } = string.Empty; // "Autorizada", "Ignorado", "Erro"
+    public string Mensagem { get; set; } = string.Empty;
+    public int? NotaFiscalId { get; set; }
+    public string? CodigoErro { get; set; }
+    public int? ClienteId { get; set; }
+    public List<CampoFaltanteFiscalDto> CamposFaltantes { get; set; } = new();
 }

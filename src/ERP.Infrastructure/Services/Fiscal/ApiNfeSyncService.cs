@@ -220,6 +220,7 @@ public class ApiNfeSyncService : IApiNfeSyncService
             "SimplesNacional" => "1",
             "SimplesNacionalExcesso" => "2",
             "RegimeNormal" or "LucroPresumido" or "LucroReal" => "3",
+            "MEI" => "4",
             _ => "1"
         };
     }

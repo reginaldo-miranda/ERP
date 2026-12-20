@@ -1,4 +1,5 @@
 using ERP.Domain.Core.Entities.Marketplaces;
+using ERP.Domain.Core.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -11,6 +12,7 @@ public class PedidoMarketplaceImportadoConfiguration : IEntityTypeConfiguration<
         builder.ToTable("PedidosMarketplaceImportados");
         builder.HasIndex(e => new { e.EmpresaId, e.ConnectionId, e.ExternalOrderId }).IsUnique();
         builder.HasIndex(e => new { e.EmpresaId, e.PedidoVendaId });
+        builder.HasIndex(e => new { e.EmpresaId, e.StatusExpedicao });
 
         builder.Property(e => e.ConnectionId).HasMaxLength(100).IsRequired();
         builder.Property(e => e.Channel).HasMaxLength(50).IsRequired();
@@ -23,6 +25,7 @@ public class PedidoMarketplaceImportadoConfiguration : IEntityTypeConfiguration<
         builder.Property(e => e.Transportadora).HasMaxLength(120);
         builder.Property(e => e.UrlRastreio).HasMaxLength(500);
         builder.Property(e => e.MotivoAlerta).HasMaxLength(500);
+        builder.Property(e => e.StatusExpedicao).HasDefaultValue(StatusExpedicaoMarketplace.Pendente);
 
         builder.HasOne(e => e.PedidoVenda)
             .WithMany()

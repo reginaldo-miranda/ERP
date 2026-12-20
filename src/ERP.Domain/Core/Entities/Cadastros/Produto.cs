@@ -47,4 +47,5 @@ public class Produto : BaseEmpresaEntity, IAggregateRoot
     public int? AlturaCm { get; set; }
     public int? LarguraCm { get; set; }
     public int? ComprimentoCm { get; set; }
+    public string? LocalizacaoEstoque { get; set; }
 }

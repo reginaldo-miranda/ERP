@@ -602,6 +602,11 @@ public class MarketplaceIntegracaoService : IMarketplaceIntegracaoService
                 if (!string.IsNullOrWhiteSpace(imp.UrlRastreio)) o.UrlRastreio = imp.UrlRastreio;
                 o.DataEnvioRastreio = imp.DataEnvioRastreio;
 
+                o.StatusExpedicao = imp.StatusExpedicao;
+                o.PickingImpressoEm = imp.PickingImpressoEm;
+                o.DanfeImpressaEm = imp.DanfeImpressaEm;
+                o.DespachadoEm = imp.DespachadoEm;
+
                 o.PossuiItensSemVinculo = imp.PossuiItensSemVinculo;
                 o.AlertaCancelamentoPendente = imp.AlertaCancelamentoPendente;
                 o.MotivoAlerta = imp.MotivoAlerta;
@@ -812,6 +817,11 @@ public class MarketplaceIntegracaoService : IMarketplaceIntegracaoService
                 : DateTime.UtcNow;
             if (!string.IsNullOrWhiteSpace(novoStatus))
                 imp.StatusCanal = novoStatus;
+            if (imp.StatusExpedicao < StatusExpedicaoMarketplace.Despachado)
+            {
+                imp.StatusExpedicao = StatusExpedicaoMarketplace.Despachado;
+                imp.DespachadoEm ??= DateTime.UtcNow;
+            }
             await _context.SaveChangesAsync(ct);
         }
     }
@@ -1041,6 +1051,84 @@ public class MarketplaceIntegracaoService : IMarketplaceIntegracaoService
         return true;
     }
 
+    public async Task AtualizarStatusExpedicaoLoteAsync(
+        int empresaId,
+        IReadOnlyList<int> pedidoVendaIds,
+        StatusExpedicaoMarketplace novoStatus,
+        CancellationToken ct = default)
+    {
+        var ids = pedidoVendaIds.Where(id => id > 0).Distinct().ToList();
+        if (ids.Count == 0) return;
+
+        var registros = await _context.PedidosMarketplaceImportados
+            .IgnoreQueryFilters()
+            .Where(p => p.EmpresaId == empresaId && ids.Contains(p.PedidoVendaId))
+            .ToListAsync(ct);
+
+        if (registros.Count == 0) return;
+
+        foreach (var imp in registros)
+        {
+            imp.StatusExpedicao = novoStatus;
+            if (novoStatus == StatusExpedicaoMarketplace.Despachado)
+                imp.DespachadoEm ??= DateTime.UtcNow;
+        }
+
+        await _context.SaveChangesAsync(ct);
+    }
+
+    public async Task RegistrarImpressaoPickingAsync(
+        int empresaId,
+        IReadOnlyList<int> pedidoVendaIds,
+        CancellationToken ct = default)
+    {
+        var ids = pedidoVendaIds.Where(id => id > 0).Distinct().ToList();
+        if (ids.Count == 0) return;
+
+        var registros = await _context.PedidosMarketplaceImportados
+            .IgnoreQueryFilters()
+            .Where(p => p.EmpresaId == empresaId && ids.Contains(p.PedidoVendaId))
+            .ToListAsync(ct);
+
+        if (registros.Count == 0) return;
+
+        var agora = DateTime.UtcNow;
+        foreach (var imp in registros)
+        {
+            imp.PickingImpressoEm = agora;
+            if (imp.StatusExpedicao == StatusExpedicaoMarketplace.Pendente)
+                imp.StatusExpedicao = StatusExpedicaoMarketplace.EmSeparacao;
+        }
+
+        await _context.SaveChangesAsync(ct);
+    }
+
+    public async Task RegistrarImpressaoDanfeAsync(
+        int empresaId,
+        IReadOnlyList<int> pedidoVendaIds,
+        CancellationToken ct = default)
+    {
+        var ids = pedidoVendaIds.Where(id => id > 0).Distinct().ToList();
+        if (ids.Count == 0) return;
+
+        var registros = await _context.PedidosMarketplaceImportados
+            .IgnoreQueryFilters()
+            .Where(p => p.EmpresaId == empresaId && ids.Contains(p.PedidoVendaId))
+            .ToListAsync(ct);
+
+        if (registros.Count == 0) return;
+
+        var agora = DateTime.UtcNow;
+        foreach (var imp in registros)
+        {
+            imp.DanfeImpressaEm = agora;
+            if (imp.StatusExpedicao < StatusExpedicaoMarketplace.ProntoEnvio)
+                imp.StatusExpedicao = StatusExpedicaoMarketplace.ProntoEnvio;
+        }
+
+        await _context.SaveChangesAsync(ct);
+    }
+
     private async Task ProcessarPedidoSincronizadoAsync(
         int empresaId,
         MarketplaceConnectionDto? conn,
@@ -1101,6 +1189,11 @@ public class MarketplaceIntegracaoService : IMarketplaceIntegracaoService
 
         if (!EhStatusCancelado(order.Status))
         {
+            if (EhStatusDespachado(order.Status) && imp.StatusExpedicao < StatusExpedicaoMarketplace.Despachado)
+            {
+                imp.StatusExpedicao = StatusExpedicaoMarketplace.Despachado;
+                imp.DespachadoEm ??= DateTime.UtcNow;
+            }
             await _context.SaveChangesAsync(ct);
             return;
         }
@@ -1667,6 +1760,20 @@ public class MarketplaceIntegracaoService : IMarketplaceIntegracaoService
     {
         var normalized = NormalizarTextoStatus(status);
         return normalized.Contains("CANCELAD");
+    }
+
+    private static bool EhStatusDespachado(string? status)
+    {
+        var normalized = NormalizarTextoStatus(status);
+        if (string.IsNullOrEmpty(normalized) || normalized.Contains("CANCELAD"))
+            return false;
+
+        return normalized.Contains("ENVIAD")
+            || normalized.Contains("ENTREGU")
+            || normalized.Contains("SHIPPED")
+            || normalized.Contains("DELIVERED")
+            || normalized.Contains("TRANSIT")
+            || normalized.Contains("CONCLUID");
     }
 
     private static List<string> ObterTrayStatusPagosMetadata(MarketplaceConnectionDto? conn)

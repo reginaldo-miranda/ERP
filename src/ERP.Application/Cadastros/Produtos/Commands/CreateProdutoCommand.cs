@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ERP.Application.Cadastros.Produtos.Commands;
 
-public record CreateProdutoCommand(string? Codigo, string Nome, string? Descricao, int? CategoriaId, int? UnidadeMedidaId, decimal PrecoVenda, decimal PrecoCusto, decimal EstoqueMinimo, bool ControlaLote, bool ControlaSerie, string? Ncm, string? Cest, string? Cfop, string? CodigoBarras, string? ImagemUrl = null, string? Marca = null, int? PesoGramas = null, int? AlturaCm = null, int? LarguraCm = null, int? ComprimentoCm = null) : IRequest<Result<ProdutoDto>>;
+public record CreateProdutoCommand(string? Codigo, string Nome, string? Descricao, int? CategoriaId, int? UnidadeMedidaId, decimal PrecoVenda, decimal PrecoCusto, decimal EstoqueMinimo, bool ControlaLote, bool ControlaSerie, string? Ncm, string? Cest, string? Cfop, string? CodigoBarras, string? ImagemUrl = null, string? Marca = null, int? PesoGramas = null, int? AlturaCm = null, int? LarguraCm = null, int? ComprimentoCm = null, string? LocalizacaoEstoque = null) : IRequest<Result<ProdutoDto>>;
 
 public class CreateProdutoCommandValidator : AbstractValidator<CreateProdutoCommand>
 {
@@ -22,6 +22,7 @@ public class CreateProdutoCommandValidator : AbstractValidator<CreateProdutoComm
         RuleFor(x => x.AlturaCm).GreaterThanOrEqualTo(0).When(x => x.AlturaCm.HasValue);
         RuleFor(x => x.LarguraCm).GreaterThanOrEqualTo(0).When(x => x.LarguraCm.HasValue);
         RuleFor(x => x.ComprimentoCm).GreaterThanOrEqualTo(0).When(x => x.ComprimentoCm.HasValue);
+        RuleFor(x => x.LocalizacaoEstoque).MaximumLength(100).When(x => !string.IsNullOrWhiteSpace(x.LocalizacaoEstoque));
     }
 }
 
@@ -52,6 +53,7 @@ public class CreateProdutoCommandHandler : IRequestHandler<CreateProdutoCommand,
             AlturaCm = request.AlturaCm,
             LarguraCm = request.LarguraCm,
             ComprimentoCm = request.ComprimentoCm,
+            LocalizacaoEstoque = string.IsNullOrWhiteSpace(request.LocalizacaoEstoque) ? null : request.LocalizacaoEstoque.Trim(),
             EmpresaId = _empresaService.EmpresaId!.Value
         };
         _context.Produtos.Add(produto);

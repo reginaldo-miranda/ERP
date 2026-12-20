@@ -243,12 +243,24 @@
                             <MudMenuItem Icon="@Icons.Material.Filled.Print" OnClick="@(() => BaixarDanfe(context.Id))">
                                 Imprimir DANFE
                             </MudMenuItem>
+                            @if (context.Modelo == ModeloDocumentoFiscal.NFe)
+                            {
+                                <MudMenuItem Icon="@Icons.Material.Filled.Label" OnClick="@(() => BaixarDanfeSimplificada(context.Id))">
+                                    DANFE Simplificada (Etiqueta)
+                                </MudMenuItem>
+                            }
                         }
                         @if (context.Status == StatusNotaFiscal.Autorizada)
                         {
                             <MudMenuItem Icon="@Icons.Material.Filled.Print" OnClick="@(() => BaixarDanfe(context.Id))">
                                 Imprimir DANFE
                             </MudMenuItem>
+                            @if (context.Modelo == ModeloDocumentoFiscal.NFe)
+                            {
+                                <MudMenuItem Icon="@Icons.Material.Filled.Label" OnClick="@(() => BaixarDanfeSimplificada(context.Id))">
+                                    DANFE Simplificada (Etiqueta)
+                                </MudMenuItem>
+                            }
                             <MudMenuItem Icon="@Icons.Material.Filled.Code" Href="@($"/api/notas-fiscais/{context.Id}/xml")" Target="_blank">
                                 Baixar XML
                             </MudMenuItem>
@@ -424,6 +436,20 @@
         catch (Exception ex)
         {
             Snackbar.Add($"Erro ao gerar DANFE: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task BaixarDanfeSimplificada(int notaFiscalId)
+    {
+        try
+        {
+            var pdfBytes = await Mediator.Send(new GerarDanfeSimplificadaPdfQuery(new[] { notaFiscalId }));
+            var base64 = Convert.ToBase64String(pdfBytes);
+            await JS.InvokeVoidAsync("openPdfFromBase64", base64, $"DANFE_Etiqueta_NF_{notaFiscalId}.pdf");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao gerar DANFE Simplificada: {ex.Message}", Severity.Error);
         }
     }
 }

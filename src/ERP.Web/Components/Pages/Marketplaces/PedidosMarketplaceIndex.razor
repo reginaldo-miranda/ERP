@@ -2,8 +2,10 @@
 @using System.Text.Json
 @using ERP.Application.Common.Interfaces
 @using ERP.Application.Fiscal.Commands
+@using ERP.Application.Fiscal.Queries
 @using ERP.Application.Marketplaces
 @using ERP.Application.Marketplaces.DTOs
+@using ERP.Application.Marketplaces.Queries
 @using ERP.Domain.Core.Enums
 @using ERP.Web.Components.Pages.Fiscal
 @using MediatR
@@ -12,6 +14,7 @@
 @inject IMediator Mediator
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
+@inject IJSRuntime JS
 
 <PageTitle>Pedidos Marketplace - ERP</PageTitle>
 
@@ -39,7 +42,17 @@
 
 @if (_carregando || _processando)
 {
-    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-4" />
+    @if (!string.IsNullOrWhiteSpace(_progressoLoteTexto))
+    {
+        <div class="mb-4">
+            <MudText Typo="Typo.caption" Color="Color.Primary" Class="d-block mb-1">@_progressoLoteTexto</MudText>
+            <MudProgressLinear Color="Color.Primary" Value="_progressoLotePercent" Min="0" Max="100" />
+        </div>
+    }
+    else
+    {
+        <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-4" />
+    }
 }
 
 <!-- Cards de Resumo Rápido -->
@@ -99,6 +112,10 @@
                 <MudSelectItem Value="@("AGUARDANDO")">Aguardando Pagamento</MudSelectItem>
                 <MudSelectItem Value="@("IMPORTADOS")">Importados no ERP</MudSelectItem>
                 <MudSelectItem Value="@("PENDENTE_NFE")">Pendentes de NF-e</MudSelectItem>
+                <MudSelectItem Value="@("EXP_PENDENTE")">Expedição: A Separar</MudSelectItem>
+                <MudSelectItem Value="@("EXP_SEPARACAO")">Expedição: Em Separação</MudSelectItem>
+                <MudSelectItem Value="@("EXP_PRONTO")">Expedição: Pronto p/ Envio</MudSelectItem>
+                <MudSelectItem Value="@("EXP_DESPACHADO")">Expedição: Despachado</MudSelectItem>
                 <MudSelectItem Value="@("ALERTAS")">Alertas / Ação Manual</MudSelectItem>
                 <MudSelectItem Value="@("CANCELADOS")">Cancelados</MudSelectItem>
             </MudSelect>
@@ -111,8 +128,61 @@
     </MudGrid>
 </MudPaper>
 
+@if (_selecionados.Count > 0)
+{
+    <MudPaper Class="pa-3 mb-3 d-flex align-center justify-space-between flex-wrap gap-2" Elevation="2"
+              Style="border-left: 4px solid var(--mud-palette-primary);">
+        <div class="d-flex align-center gap-2">
+            <MudIcon Icon="@Icons.Material.Filled.CheckBox" Color="Color.Primary" />
+            <MudText Typo="Typo.body2"><b>@_selecionados.Count</b> pedido(s) selecionado(s)</MudText>
+        </div>
+        <div class="d-flex align-center flex-wrap gap-2">
+            <MudButton Variant="Variant.Filled" Color="Color.Secondary" Size="Size.Small"
+                       StartIcon="@Icons.Material.Filled.ReceiptLong"
+                       Disabled="_processando"
+                       OnClick="EmitirNfeEmLoteAsync">
+                Emitir NF-e
+            </MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+                       StartIcon="@Icons.Material.Filled.Checklist"
+                       Disabled="_processando"
+                       OnClick="ImprimirPickingLoteAsync">
+                Picking / Separação
+            </MudButton>
+            <MudMenu Label="Imprimir DANFE" Variant="Variant.Outlined" Color="Color.Info" Size="Size.Small"
+                     StartIcon="@Icons.Material.Filled.Print" Disabled="_processando">
+                <MudMenuItem Icon="@Icons.Material.Filled.Label" OnClick="() => ImprimirDanfeLoteAsync(simplificada: true)">
+                    DANFE Etiqueta (100x150 mm)
+                </MudMenuItem>
+                <MudMenuItem Icon="@Icons.Material.Filled.Description" OnClick="() => ImprimirDanfeLoteAsync(simplificada: false)">
+                    DANFE A4
+                </MudMenuItem>
+            </MudMenu>
+            <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small"
+                       StartIcon="@Icons.Material.Filled.LocalShipping"
+                       Disabled="_processando"
+                       OnClick="ImprimirRomaneioLoteAsync">
+                Romaneio
+            </MudButton>
+            <MudMenu Label="Alterar Etapa" Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small"
+                     StartIcon="@Icons.Material.Filled.SwapHoriz" Disabled="_processando">
+                <MudMenuItem OnClick="() => AlterarEtapaLoteAsync(StatusExpedicaoMarketplace.Pendente)">A Separar / Pendente</MudMenuItem>
+                <MudMenuItem OnClick="() => AlterarEtapaLoteAsync(StatusExpedicaoMarketplace.EmSeparacao)">Em Separação</MudMenuItem>
+                <MudMenuItem OnClick="() => AlterarEtapaLoteAsync(StatusExpedicaoMarketplace.ProntoEnvio)">Pronto p/ Envio</MudMenuItem>
+                <MudMenuItem OnClick="() => AlterarEtapaLoteAsync(StatusExpedicaoMarketplace.Despachado)">Despachado</MudMenuItem>
+            </MudMenu>
+            <MudButton Variant="Variant.Text" Color="Color.Default" Size="Size.Small"
+                       Disabled="_processando"
+                       OnClick="() => _selecionados.Clear()">
+                Limpar
+            </MudButton>
+        </div>
+    </MudPaper>
+}
+
 <div style="width: 100%; overflow-x: auto;">
-<MudTable Items="PedidosFiltrados" Hover="true" Dense="true" Striped="true" HorizontalScrollbar="true" Elevation="1">
+<MudTable Items="PedidosFiltrados" Hover="true" Dense="true" Striped="true" HorizontalScrollbar="true" Elevation="1"
+          MultiSelection="true" @bind-SelectedItems="_selecionados">
     <HeaderContent>
         <MudTh>Pedido</MudTh>
         <MudTh>Comprador</MudTh>
@@ -120,6 +190,7 @@
         <MudTh>Status Canal</MudTh>
         <MudTh>ERP Vendas</MudTh>
         <MudTh>NF-e / Rastreio</MudTh>
+        <MudTh>Expedição</MudTh>
         <MudTh Style="position: sticky; right: 0; background: var(--mud-palette-surface); z-index: 2; text-align: center; white-space: nowrap; box-shadow: -2px 0 6px rgba(0,0,0,0.06);">Ações</MudTh>
     </HeaderContent>
     <RowTemplate>
@@ -233,6 +304,32 @@
                 </MudTooltip>
             }
         </MudTd>
+        <MudTd DataLabel="Expedição" Style="white-space:nowrap;">
+            @if (context.JaImportadoNoErp && context.PedidoVendaStatus != nameof(StatusPedidoVenda.Cancelado))
+            {
+                <div class="d-flex align-center gap-1">
+                    <MudChip T="string" Size="Size.Small" Color="@ObterCorExpedicao(context.StatusExpedicao)">
+                        @ObterRotuloExpedicao(context.StatusExpedicao)
+                    </MudChip>
+                    @if (context.PickingImpressoEm.HasValue)
+                    {
+                        <MudTooltip Text="@($"Picking impresso em {context.PickingImpressoEm.Value.ToLocalTime():dd/MM/yyyy HH:mm}")">
+                            <MudIcon Icon="@Icons.Material.Filled.Checklist" Size="Size.Small" Color="Color.Success" Style="font-size: 16px;" />
+                        </MudTooltip>
+                    }
+                    @if (context.DanfeImpressaEm.HasValue)
+                    {
+                        <MudTooltip Text="@($"DANFE impressa em {context.DanfeImpressaEm.Value.ToLocalTime():dd/MM/yyyy HH:mm}")">
+                            <MudIcon Icon="@Icons.Material.Filled.Print" Size="Size.Small" Color="Color.Success" Style="font-size: 16px;" />
+                        </MudTooltip>
+                    }
+                </div>
+            }
+            else
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary">-</MudText>
+            }
+        </MudTd>
         <MudTd DataLabel="Ações" Style="position: sticky; right: 0; background: var(--mud-palette-surface); z-index: 2; text-align: center; white-space: nowrap; box-shadow: -2px 0 6px rgba(0,0,0,0.06);">
             <MudTooltip Text="Ver detalhes do pedido">
                 <MudIconButton Icon="@Icons.Material.Filled.Visibility" Size="Size.Small" Color="Color.Default" Class="pa-1"
@@ -257,6 +354,22 @@
                     <MudIconButton Icon="@Icons.Material.Filled.ReceiptLong" Size="Size.Small" Color="Color.Secondary" Class="pa-1"
                                    Disabled="_processando"
                                    OnClick="() => EmitirNfeAsync(context)" />
+                </MudTooltip>
+            }
+
+            @if (context.JaImportadoNoErp
+                && context.NotaFiscalId.HasValue
+                && context.NotaFiscalStatus == nameof(StatusNotaFiscal.Autorizada))
+            {
+                <MudTooltip Text="Imprimir DANFE">
+                    <MudMenu Icon="@Icons.Material.Filled.Print" Size="Size.Small" Color="Color.Success" Dense="true" Class="pa-0">
+                        <MudMenuItem Icon="@Icons.Material.Filled.Label" OnClick="() => ImprimirDanfeIndividualAsync(context, simplificada: true)">
+                            DANFE Etiqueta (100x150)
+                        </MudMenuItem>
+                        <MudMenuItem Icon="@Icons.Material.Filled.Description" OnClick="() => ImprimirDanfeIndividualAsync(context, simplificada: false)">
+                            DANFE A4
+                        </MudMenuItem>
+                    </MudMenu>
                 </MudTooltip>
             }
 
@@ -308,6 +421,9 @@
 
     private List<MarketplaceConnectionDto> _conexoes = new();
     private List<MarketplaceOrderDto> _pedidos = new();
+    private HashSet<MarketplaceOrderDto> _selecionados = new();
+    private string? _progressoLoteTexto;
+    private double _progressoLotePercent;
 
     private IEnumerable<MarketplaceOrderDto> PedidosFiltrados => _pedidos.Where(FiltrarPedido);
 
@@ -332,6 +448,18 @@
                 break;
             case "PENDENTE_NFE":
                 if (!EhPendenteNfe(p)) return false;
+                break;
+            case "EXP_PENDENTE":
+                if (!p.JaImportadoNoErp || p.PedidoVendaStatus == nameof(StatusPedidoVenda.Cancelado) || p.StatusExpedicao != StatusExpedicaoMarketplace.Pendente) return false;
+                break;
+            case "EXP_SEPARACAO":
+                if (!p.JaImportadoNoErp || p.PedidoVendaStatus == nameof(StatusPedidoVenda.Cancelado) || p.StatusExpedicao != StatusExpedicaoMarketplace.EmSeparacao) return false;
+                break;
+            case "EXP_PRONTO":
+                if (!p.JaImportadoNoErp || p.PedidoVendaStatus == nameof(StatusPedidoVenda.Cancelado) || p.StatusExpedicao != StatusExpedicaoMarketplace.ProntoEnvio) return false;
+                break;
+            case "EXP_DESPACHADO":
+                if (!p.JaImportadoNoErp || p.PedidoVendaStatus == nameof(StatusPedidoVenda.Cancelado) || p.StatusExpedicao != StatusExpedicaoMarketplace.Despachado) return false;
                 break;
             case "ALERTAS":
                 if (!TemAlerta(p)) return false;
@@ -389,6 +517,7 @@
                 _conexaoSelecionada = _conexoes[0].Id;
 
             _pedidos = await MarketplaceService.ListarPedidosHubAsync(_empresaId.Value);
+            _selecionados.Clear();
         }
         catch (Exception ex)
         {
@@ -615,6 +744,365 @@
             _processando = false;
         }
     }
+
+    private async Task EmitirNfeEmLoteAsync()
+    {
+        if (_selecionados.Count == 0) return;
+
+        var lote = _selecionados.ToList();
+        var elegiveisCount = lote.Count(o =>
+            o.JaImportadoNoErp
+            && o.PedidoVendaId.HasValue
+            && o.PedidoVendaStatus != nameof(StatusPedidoVenda.Cancelado)
+            && o.NotaFiscalStatus != nameof(StatusNotaFiscal.Autorizada));
+
+        var confirm = await DialogService.ShowMessageBoxAsync(
+            "Emitir NF-e em Lote",
+            $"Foram selecionados {lote.Count} pedido(s), sendo {elegiveisCount} elegível(is) para emissão de NF-e. Deseja prosseguir?",
+            yesText: "Emitir Lote",
+            cancelText: "Cancelar");
+
+        if (confirm != true) return;
+
+        _processando = true;
+        _progressoLotePercent = 0;
+        _progressoLoteTexto = $"Preparando emissão de {lote.Count} pedido(s)...";
+        StateHasChanged();
+
+        var resultados = new List<ItemResultadoLoteNfeDto>(lote.Count);
+        try
+        {
+            for (int i = 0; i < lote.Count; i++)
+            {
+                var order = lote[i];
+                _progressoLoteTexto = $"Processando {i + 1}/{lote.Count}: {order.Channel} #{order.ExternalOrderId}...";
+                _progressoLotePercent = Math.Round((double)(i + 1) / lote.Count * 100, 1);
+                StateHasChanged();
+
+                if (!order.JaImportadoNoErp || !order.PedidoVendaId.HasValue)
+                {
+                    resultados.Add(new ItemResultadoLoteNfeDto
+                    {
+                        Channel = order.Channel,
+                        ExternalOrderId = order.ExternalOrderId,
+                        ClienteNome = order.BuyerData?.Name,
+                        Situacao = "Ignorado",
+                        Mensagem = "Pedido ainda não foi importado para o ERP."
+                    });
+                    continue;
+                }
+
+                if (order.PedidoVendaStatus == nameof(StatusPedidoVenda.Cancelado))
+                {
+                    resultados.Add(new ItemResultadoLoteNfeDto
+                    {
+                        Channel = order.Channel,
+                        ExternalOrderId = order.ExternalOrderId,
+                        PedidoVendaId = order.PedidoVendaId,
+                        PedidoVendaNumero = order.PedidoVendaNumero,
+                        ClienteNome = order.BuyerData?.Name,
+                        Situacao = "Ignorado",
+                        Mensagem = "Pedido cancelado no ERP."
+                    });
+                    continue;
+                }
+
+                if (order.NotaFiscalStatus == nameof(StatusNotaFiscal.Autorizada))
+                {
+                    resultados.Add(new ItemResultadoLoteNfeDto
+                    {
+                        Channel = order.Channel,
+                        ExternalOrderId = order.ExternalOrderId,
+                        PedidoVendaId = order.PedidoVendaId,
+                        PedidoVendaNumero = order.PedidoVendaNumero,
+                        ClienteNome = order.BuyerData?.Name,
+                        NotaFiscalId = order.NotaFiscalId,
+                        Situacao = "Ignorado",
+                        Mensagem = $"NF-e #{order.NotaFiscalNumero} já está autorizada."
+                    });
+                    continue;
+                }
+
+                try
+                {
+                    var fiscalResult = await Mediator.Send(new EmitirNotaFiscalCommand
+                    {
+                        PedidoVendaId = order.PedidoVendaId.Value,
+                        Modelo = ModeloDocumentoFiscal.NFe,
+                        TransmitirImediatamente = true
+                    });
+
+                    if (fiscalResult.Sucesso)
+                    {
+                        resultados.Add(new ItemResultadoLoteNfeDto
+                        {
+                            Channel = order.Channel,
+                            ExternalOrderId = order.ExternalOrderId,
+                            PedidoVendaId = order.PedidoVendaId,
+                            PedidoVendaNumero = order.PedidoVendaNumero,
+                            ClienteNome = order.BuyerData?.Name,
+                            NotaFiscalId = fiscalResult.NotaFiscalId,
+                            Situacao = "Autorizada",
+                            Mensagem = $"NF-e emitida e enfileirada para envio à {order.Channel}."
+                        });
+                    }
+                    else
+                    {
+                        resultados.Add(new ItemResultadoLoteNfeDto
+                        {
+                            Channel = order.Channel,
+                            ExternalOrderId = order.ExternalOrderId,
+                            PedidoVendaId = order.PedidoVendaId,
+                            PedidoVendaNumero = order.PedidoVendaNumero,
+                            ClienteNome = order.BuyerData?.Name,
+                            Situacao = "Erro",
+                            Mensagem = fiscalResult.Mensagem,
+                            CodigoErro = fiscalResult.CodigoErro,
+                            ClienteId = fiscalResult.ClienteId,
+                            CamposFaltantes = fiscalResult.CamposFaltantes ?? new()
+                        });
+                    }
+                }
+                catch (Exception ex)
+                {
+                    resultados.Add(new ItemResultadoLoteNfeDto
+                    {
+                        Channel = order.Channel,
+                        ExternalOrderId = order.ExternalOrderId,
+                        PedidoVendaId = order.PedidoVendaId,
+                        PedidoVendaNumero = order.PedidoVendaNumero,
+                        ClienteNome = order.BuyerData?.Name,
+                        Situacao = "Erro",
+                        Mensagem = ex.Message
+                    });
+                }
+            }
+        }
+        finally
+        {
+            _progressoLoteTexto = null;
+            _progressoLotePercent = 0;
+            _processando = false;
+        }
+
+        await CarregarAsync();
+
+        var parameters = new DialogParameters<LoteNfeResultadoDialog>
+        {
+            { x => x.Resultados, resultados }
+        };
+        var dialog = await DialogService.ShowAsync<LoteNfeResultadoDialog>(
+            "Resultado da Emissão de NF-e em Lote",
+            parameters,
+            new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true });
+        await dialog.Result;
+        await CarregarAsync();
+    }
+
+    private async Task ImprimirPickingLoteAsync()
+    {
+        if (_empresaId == null || _selecionados.Count == 0) return;
+
+        var pedidoIds = _selecionados
+            .Where(o => o.JaImportadoNoErp && o.PedidoVendaId.HasValue && o.PedidoVendaStatus != nameof(StatusPedidoVenda.Cancelado))
+            .Select(o => o.PedidoVendaId!.Value)
+            .Distinct()
+            .ToList();
+
+        if (pedidoIds.Count == 0)
+        {
+            Snackbar.Add("Nenhum pedido importado e ativo entre os selecionados.", Severity.Warning);
+            return;
+        }
+
+        _processando = true;
+        try
+        {
+            var pdfBytes = await Mediator.Send(new GerarPickingListPdfQuery(pedidoIds));
+            await MarketplaceService.RegistrarImpressaoPickingAsync(_empresaId.Value, pedidoIds);
+            await JS.InvokeVoidAsync("openPdfFromBase64", Convert.ToBase64String(pdfBytes), $"Picking_{DateTime.Now:yyyyMMdd_HHmm}.pdf");
+            Snackbar.Add($"Lista de Separação gerada para {pedidoIds.Count} pedido(s).", Severity.Success);
+            await CarregarAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao gerar Lista de Separação: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _processando = false;
+        }
+    }
+
+    private async Task ImprimirDanfeLoteAsync(bool simplificada)
+    {
+        if (_empresaId == null || _selecionados.Count == 0) return;
+
+        var comNfe = _selecionados
+            .Where(o => o.JaImportadoNoErp
+                && o.PedidoVendaId.HasValue
+                && o.NotaFiscalId.HasValue
+                && o.NotaFiscalStatus == nameof(StatusNotaFiscal.Autorizada))
+            .ToList();
+
+        if (comNfe.Count == 0)
+        {
+            Snackbar.Add("Nenhum dos pedidos selecionados possui NF-e autorizada.", Severity.Warning);
+            return;
+        }
+
+        var ignorados = _selecionados.Count - comNfe.Count;
+        if (ignorados > 0)
+        {
+            Snackbar.Add($"{ignorados} pedido(s) ignorado(s) por não possuírem NF-e autorizada.", Severity.Info);
+        }
+
+        var nfIds = comNfe.Select(o => o.NotaFiscalId!.Value).Distinct().ToList();
+        var pedidoIds = comNfe.Select(o => o.PedidoVendaId!.Value).Distinct().ToList();
+
+        _processando = true;
+        try
+        {
+            byte[] pdfBytes = simplificada
+                ? await Mediator.Send(new GerarDanfeSimplificadaPdfQuery(nfIds))
+                : await Mediator.Send(new GerarDanfeA4LotePdfQuery(nfIds));
+
+            await MarketplaceService.RegistrarImpressaoDanfeAsync(_empresaId.Value, pedidoIds);
+
+            var nomeArquivo = simplificada
+                ? $"DANFE_Etiquetas_{DateTime.Now:yyyyMMdd_HHmm}.pdf"
+                : $"DANFE_A4_Lote_{DateTime.Now:yyyyMMdd_HHmm}.pdf";
+
+            await JS.InvokeVoidAsync("openPdfFromBase64", Convert.ToBase64String(pdfBytes), nomeArquivo);
+            Snackbar.Add($"DANFE gerada para {nfIds.Count} nota(s).", Severity.Success);
+            await CarregarAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao gerar DANFE em lote: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _processando = false;
+        }
+    }
+
+    private async Task ImprimirDanfeIndividualAsync(MarketplaceOrderDto order, bool simplificada)
+    {
+        if (_empresaId == null || !order.NotaFiscalId.HasValue) return;
+
+        _processando = true;
+        try
+        {
+            byte[] pdfBytes = simplificada
+                ? await Mediator.Send(new GerarDanfeSimplificadaPdfQuery(new[] { order.NotaFiscalId.Value }))
+                : await Mediator.Send(new GerarDanfePdfQuery(order.NotaFiscalId.Value));
+
+            if (order.PedidoVendaId.HasValue)
+            {
+                await MarketplaceService.RegistrarImpressaoDanfeAsync(_empresaId.Value, new[] { order.PedidoVendaId.Value });
+            }
+
+            var nomeArquivo = simplificada
+                ? $"DANFE_Etiqueta_NF_{order.NotaFiscalNumero ?? order.NotaFiscalId}.pdf"
+                : $"DANFE_NF_{order.NotaFiscalNumero ?? order.NotaFiscalId}.pdf";
+
+            await JS.InvokeVoidAsync("openPdfFromBase64", Convert.ToBase64String(pdfBytes), nomeArquivo);
+            await CarregarAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao gerar DANFE: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _processando = false;
+        }
+    }
+
+    private async Task ImprimirRomaneioLoteAsync()
+    {
+        if (_selecionados.Count == 0) return;
+
+        var pedidoIds = _selecionados
+            .Where(o => o.JaImportadoNoErp && o.PedidoVendaId.HasValue && o.PedidoVendaStatus != nameof(StatusPedidoVenda.Cancelado))
+            .Select(o => o.PedidoVendaId!.Value)
+            .Distinct()
+            .ToList();
+
+        if (pedidoIds.Count == 0)
+        {
+            Snackbar.Add("Nenhum pedido importado e ativo entre os selecionados.", Severity.Warning);
+            return;
+        }
+
+        _processando = true;
+        try
+        {
+            var pdfBytes = await Mediator.Send(new GerarRomaneioDespachoPdfQuery(pedidoIds));
+            await JS.InvokeVoidAsync("openPdfFromBase64", Convert.ToBase64String(pdfBytes), $"Romaneio_{DateTime.Now:yyyyMMdd_HHmm}.pdf");
+            Snackbar.Add($"Romaneio gerado para {pedidoIds.Count} pedido(s).", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao gerar Romaneio: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _processando = false;
+        }
+    }
+
+    private async Task AlterarEtapaLoteAsync(StatusExpedicaoMarketplace novoStatus)
+    {
+        if (_empresaId == null || _selecionados.Count == 0) return;
+
+        var pedidoIds = _selecionados
+            .Where(o => o.JaImportadoNoErp && o.PedidoVendaId.HasValue && o.PedidoVendaStatus != nameof(StatusPedidoVenda.Cancelado))
+            .Select(o => o.PedidoVendaId!.Value)
+            .Distinct()
+            .ToList();
+
+        if (pedidoIds.Count == 0)
+        {
+            Snackbar.Add("Nenhum pedido importado e ativo entre os selecionados.", Severity.Warning);
+            return;
+        }
+
+        _processando = true;
+        try
+        {
+            await MarketplaceService.AtualizarStatusExpedicaoLoteAsync(_empresaId.Value, pedidoIds, novoStatus);
+            Snackbar.Add($"Etapa atualizada para '{ObterRotuloExpedicao(novoStatus)}' em {pedidoIds.Count} pedido(s).", Severity.Success);
+            await CarregarAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao atualizar etapa: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _processando = false;
+        }
+    }
+
+    private static Color ObterCorExpedicao(StatusExpedicaoMarketplace status) => status switch
+    {
+        StatusExpedicaoMarketplace.Pendente => Color.Default,
+        StatusExpedicaoMarketplace.EmSeparacao => Color.Warning,
+        StatusExpedicaoMarketplace.ProntoEnvio => Color.Info,
+        StatusExpedicaoMarketplace.Despachado => Color.Success,
+        _ => Color.Default
+    };
+
+    private static string ObterRotuloExpedicao(StatusExpedicaoMarketplace status) => status switch
+    {
+        StatusExpedicaoMarketplace.Pendente => "A Separar",
+        StatusExpedicaoMarketplace.EmSeparacao => "Em Separação",
+        StatusExpedicaoMarketplace.ProntoEnvio => "Pronto p/ Envio",
+        StatusExpedicaoMarketplace.Despachado => "Despachado",
+        _ => status.ToString()
+    };
 
     private static Color ObterCorStatusCanal(string? status)
     {

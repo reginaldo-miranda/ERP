@@ -2,6 +2,7 @@
 @using ERP.Application.Empresas.Queries.GetEmpresas
 @using ERP.Application.Usuarios.Commands.AtualizarUsuario
 @using ERP.Application.Usuarios.Commands.CriarUsuario
+@using ERP.Application.Usuarios.Commands.ResetarSenhaUsuario
 @using ERP.Application.Usuarios.DTOs
 @using ERP.Application.Usuarios.Queries.GetPapeis
 @using MediatR
@@ -27,14 +28,15 @@
                                   RequiredError="E-mail é obrigatório" Variant="Variant.Outlined" InputType="InputType.Email" />
                 </MudItem>
 
-                @if (!IsEdicao)
-                {
-                    <MudItem xs="12" md="12">
-                        <MudTextField @bind-Value="_senha" Label="Senha Inicial *" Required="true" 
-                                      RequiredError="A senha inicial é obrigatória" Variant="Variant.Outlined" 
-                                      InputType="InputType.Password" HelperText="Mínimo de 6 caracteres, com números e símbolos." />
-                    </MudItem>
-                }
+                <MudItem xs="12" md="12">
+                    <MudTextField @bind-Value="_senha"
+                                  Label="@(IsEdicao ? "Nova Senha (deixe em branco para manter a atual)" : "Senha Inicial *")"
+                                  Required="@(!IsEdicao)"
+                                  RequiredError="A senha inicial é obrigatória"
+                                  Variant="Variant.Outlined"
+                                  InputType="InputType.Password"
+                                  HelperText="Mínimo de 6 caracteres, com maiúscula, minúscula, números e símbolos (ex: Admin@123)." />
+                </MudItem>
 
                 <MudItem xs="12" md="12">
                     <MudText Typo="Typo.subtitle2" Class="mb-1 font-weight-bold">Papéis / Níveis de Acesso:</MudText>
@@ -184,6 +186,16 @@
                 var result = await Mediator.Send(command);
                 if (result.Sucesso)
                 {
+                    if (!string.IsNullOrWhiteSpace(_senha))
+                    {
+                        var resetRes = await Mediator.Send(new ResetarSenhaUsuarioCommand(Usuario!.Id, _senha));
+                        if (!resetRes.Sucesso)
+                        {
+                            Snackbar.Add(resetRes.Erros.FirstOrDefault() ?? "Usuário atualizado, mas houve erro ao alterar a senha.", Severity.Warning);
+                            return;
+                        }
+                    }
+
                     Snackbar.Add("Usuário atualizado com sucesso!", Severity.Success);
                     MudDialog.Close(DialogResult.Ok(true));
                 }

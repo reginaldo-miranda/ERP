@@ -315,6 +315,15 @@
         <MudButton OnClick="Fechar">Fechar</MudButton>
         @if (_detalhes != null && _detalhes.Status == StatusNotaFiscal.Autorizada)
         {
+            @if (_detalhes.Modelo == ModeloDocumentoFiscal.NFe)
+            {
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Info"
+                           StartIcon="@Icons.Material.Filled.Label"
+                           OnClick="@(() => BaixarDanfeSimplificada(_detalhes.Id))">
+                    DANFE Etiqueta (100x150)
+                </MudButton>
+            }
             <MudButton Variant="Variant.Filled"
                        Color="Color.Success"
                        StartIcon="@Icons.Material.Filled.Print"
@@ -382,6 +391,20 @@
         catch (Exception ex)
         {
             Snackbar.Add($"Erro ao gerar DANFE: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task BaixarDanfeSimplificada(int notaFiscalId)
+    {
+        try
+        {
+            var pdfBytes = await Mediator.Send(new GerarDanfeSimplificadaPdfQuery(new[] { notaFiscalId }));
+            var base64 = Convert.ToBase64String(pdfBytes);
+            await JS.InvokeVoidAsync("openPdfFromBase64", base64, $"DANFE_Etiqueta_NF_{notaFiscalId}.pdf");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao gerar DANFE Simplificada: {ex.Message}", Severity.Error);
         }
     }
 

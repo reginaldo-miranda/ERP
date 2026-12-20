@@ -90,6 +90,7 @@
                         <MudItem xs="12" md="6">
                             <MudSelect T="string" @bind-Value="_model.RegimeTributario" Label="Regime Tributário" Variant="Variant.Outlined">
                                 <MudSelectItem Value="@("SimplesNacional")">Simples Nacional</MudSelectItem>
+                                <MudSelectItem Value="@("MEI")">MEI (Microempreendedor Individual)</MudSelectItem>
                                 <MudSelectItem Value="@("LucroPresumido")">Lucro Presumido</MudSelectItem>
                                 <MudSelectItem Value="@("LucroReal")">Lucro Real</MudSelectItem>
                             </MudSelect>
@@ -102,6 +103,40 @@
                         </MudItem>
                     </MudGrid>
                 </MudTabPanel>
+
+                @if (!IsEdicao)
+                {
+                    <MudTabPanel Text="Administrador" Icon="@Icons.Material.Filled.AdminPanelSettings">
+                        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                            Cadastre o usuário administrador que terá acesso inicial para entrar e gerenciar esta empresa.
+                        </MudAlert>
+                        <MudGrid>
+                            <MudItem xs="12">
+                                <MudSwitch T="bool" @bind-Value="_vincularAdminExistente" Color="Color.Primary"
+                                           Label="Vincular um usuário já existente (em vez de criar um novo)" />
+                            </MudItem>
+                            @if (!_vincularAdminExistente)
+                            {
+                                <MudItem xs="12" md="6">
+                                    <MudTextField @bind-Value="_adminNome" Label="Nome Completo do Administrador *"
+                                                  Variant="Variant.Outlined" />
+                                </MudItem>
+                            }
+                            <MudItem xs="12" md="@(_vincularAdminExistente ? 12 : 6)">
+                                <MudTextField @bind-Value="_adminEmail" Label="E-mail de Acesso *"
+                                              Variant="Variant.Outlined" InputType="InputType.Email" />
+                            </MudItem>
+                            @if (!_vincularAdminExistente)
+                            {
+                                <MudItem xs="12">
+                                    <MudTextField @bind-Value="_adminSenha" Label="Senha Inicial *"
+                                                  Variant="Variant.Outlined" InputType="InputType.Password"
+                                                  HelperText="Mínimo 6 caracteres, contendo letra maiúscula, minúscula, número e símbolo (ex: Admin@123)." />
+                                </MudItem>
+                            }
+                        </MudGrid>
+                    </MudTabPanel>
+                }
             </MudTabs>
         </MudForm>
     </DialogContent>
@@ -135,6 +170,10 @@
     private bool IsEdicao => Empresa != null && Empresa.Id > 0;
 
     private EmpresaDto _model = new();
+    private string _adminNome = string.Empty;
+    private string _adminEmail = string.Empty;
+    private string _adminSenha = string.Empty;
+    private bool _vincularAdminExistente;
 
     protected override async Task OnInitializedAsync()
     {
@@ -352,6 +391,17 @@
             }
             else
             {
+                if (string.IsNullOrWhiteSpace(_adminEmail))
+                {
+                    Snackbar.Add("Informe o e-mail do Administrador na aba 'Administrador'.", Severity.Warning);
+                    return;
+                }
+                if (!_vincularAdminExistente && (string.IsNullOrWhiteSpace(_adminNome) || string.IsNullOrWhiteSpace(_adminSenha)))
+                {
+                    Snackbar.Add("Informe o Nome e a Senha Inicial do Administrador na aba 'Administrador'.", Severity.Warning);
+                    return;
+                }
+
                 var command = new CriarEmpresaCommand(
                     _model.RazaoSocial,
                     cnpjLimpo,
@@ -369,17 +419,21 @@
                     _model.Cep,
                     _model.RegimeTributario,
                     _model.MetodoCusteio,
-                    _model.CodigoIbgeMunicipio);
+                    _model.CodigoIbgeMunicipio,
+                    _adminNome,
+                    _adminEmail,
+                    _adminSenha,
+                    _vincularAdminExistente);
 
                 var result = await Mediator.Send(command);
                 if (result.Sucesso)
                 {
-                    Snackbar.Add("Empresa cadastrada com sucesso!", Severity.Success);
+                    Snackbar.Add("Empresa e Administrador cadastrados com sucesso!", Severity.Success);
                     MudDialog.Close(DialogResult.Ok(result.Dados));
                 }
                 else
                 {
-                    Snackbar.Add(result.Erros.FirstOrDefault() ?? "Erro ao cadastrar empresa.", Severity.Error);
+                    Snackbar.Add(string.Join(" | ", result.Erros), Severity.Error);
                 }
             }
         }

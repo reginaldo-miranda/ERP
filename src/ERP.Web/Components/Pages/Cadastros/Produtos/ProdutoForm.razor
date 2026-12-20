@@ -224,13 +224,16 @@ else
                 <MudDivider Class="my-2" />
                 <MudText Typo="Typo.subtitle2" Color="Color.Primary">Logística / E-commerce (Opcional)</MudText>
             </MudItem>
-            <MudItem xs="12" md="4">
+            <MudItem xs="12" md="3">
                 <MudTextField @bind-Value="_marca" Label="Marca" MaxLength="100" />
             </MudItem>
-            <MudItem xs="6" md="2">
+            <MudItem xs="12" md="3">
+                <MudTextField @bind-Value="_localizacaoEstoque" Label="Localização no Estoque" Placeholder="Ex.: Corredor A - Prat. 3" MaxLength="100" />
+            </MudItem>
+            <MudItem xs="6" md="1">
                 <MudNumericField T="int?" @bind-Value="_pesoGramas" Label="Peso (g)" Min="0" Clearable="true" />
             </MudItem>
-            <MudItem xs="6" md="2">
+            <MudItem xs="6" md="1">
                 <MudNumericField T="int?" @bind-Value="_alturaCm" Label="Altura (cm)" Min="0" Clearable="true" />
             </MudItem>
             <MudItem xs="6" md="2">
@@ -428,6 +431,7 @@ else
     private string _cfop = string.Empty;
     private string? _imagemUrl;
     private string _marca = string.Empty;
+    private string _localizacaoEstoque = string.Empty;
     private int? _pesoGramas;
     private int? _alturaCm;
     private int? _larguraCm;
@@ -497,6 +501,7 @@ else
                 _cfop = p.Cfop ?? string.Empty;
                 _imagemUrl = p.ImagemUrl;
                 _marca = p.Marca ?? string.Empty;
+                _localizacaoEstoque = p.LocalizacaoEstoque ?? string.Empty;
                 _pesoGramas = p.PesoGramas;
                 _alturaCm = p.AlturaCm;
                 _larguraCm = p.LarguraCm;
@@ -990,7 +995,8 @@ else
                 _precoVenda, _precoCusto, _estoqueMinimo, _controlaLote, _controlaSerie,
                 _ncm, _cest, _cfop, _codigoBarras, _ativo, _imagemUrl,
                 string.IsNullOrWhiteSpace(_marca) ? null : _marca.Trim(),
-                _pesoGramas, _alturaCm, _larguraCm, _comprimentoCm));
+                _pesoGramas, _alturaCm, _larguraCm, _comprimentoCm,
+                string.IsNullOrWhiteSpace(_localizacaoEstoque) ? null : _localizacaoEstoque.Trim()));
             if (result.Sucesso) { Snackbar.Add("Produto atualizado.", Severity.Success); Nav.NavigateTo("/cadastros/produtos"); }
             else Snackbar.Add(string.Join(", ", result.Erros), Severity.Error);
         }
@@ -1001,7 +1007,8 @@ else
                 _precoVenda, _precoCusto, _estoqueMinimo, _controlaLote, _controlaSerie,
                 _ncm, _cest, _cfop, _codigoBarras, _imagemUrl,
                 string.IsNullOrWhiteSpace(_marca) ? null : _marca.Trim(),
-                _pesoGramas, _alturaCm, _larguraCm, _comprimentoCm));
+                _pesoGramas, _alturaCm, _larguraCm, _comprimentoCm,
+                string.IsNullOrWhiteSpace(_localizacaoEstoque) ? null : _localizacaoEstoque.Trim()));
             if (result.Sucesso && result.Dados != null)
             {
                 foreach (var forn in _fornecedoresVinculados)

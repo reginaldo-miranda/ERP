@@ -3,6 +3,7 @@ using ERP.Application.Common.Models;
 using ERP.Application.Empresas.DTOs;
 using ERP.Application.Fiscal.Common;
 using ERP.Domain.Core.Entities;
+using ERP.Domain.Core.Interfaces;
 using FluentValidation;
 using MediatR;
 
@@ -25,7 +26,11 @@ public record CriarEmpresaCommand(
     string? Cep,
     string? RegimeTributario,
     string? MetodoCusteio,
-    int? CodigoIbgeMunicipio = null) : IRequest<Result<EmpresaDto>>;
+    int? CodigoIbgeMunicipio = null,
+    string? AdminNome = null,
+    string? AdminEmail = null,
+    string? AdminSenha = null,
+    bool VincularAdminExistente = false) : IRequest<Result<EmpresaDto>>;
 
 public class CriarEmpresaCommandValidator : AbstractValidator<CriarEmpresaCommand>
 {
@@ -46,19 +51,55 @@ public class CriarEmpresaCommandHandler : IRequestHandler<CriarEmpresaCommand, R
     private readonly IApplicationDbContext _context;
     private readonly ICurrentUserService _currentUser;
     private readonly IApiNfeSyncService _apiNfeSync;
+    private readonly IIdentityService _identityService;
 
     public CriarEmpresaCommandHandler(
         IApplicationDbContext context,
         ICurrentUserService currentUser,
-        IApiNfeSyncService apiNfeSync)
+        IApiNfeSyncService apiNfeSync,
+        IIdentityService identityService)
     {
         _context = context;
         _currentUser = currentUser;
         _apiNfeSync = apiNfeSync;
+        _identityService = identityService;
     }
 
     public async Task<Result<EmpresaDto>> Handle(CriarEmpresaCommand request, CancellationToken cancellationToken)
     {
+        string? adminUsuarioExistenteId = null;
+        bool criarNovoAdmin = false;
+
+        if (!string.IsNullOrWhiteSpace(request.AdminEmail))
+        {
+            var adminEmail = request.AdminEmail.Trim();
+            bool existe = await _identityService.UsuarioExisteAsync(adminEmail);
+
+            if (existe)
+            {
+                if (!request.VincularAdminExistente)
+                    return Result<EmpresaDto>.Falha("Já existe um usuário com este e-mail. Marque 'Vincular usuário já existente' ou informe outro e-mail.");
+
+                var todos = await _identityService.ObterTodosUsuariosAsync();
+                adminUsuarioExistenteId = todos.FirstOrDefault(u => string.Equals(u.Email, adminEmail, StringComparison.OrdinalIgnoreCase)).Id;
+                if (string.IsNullOrWhiteSpace(adminUsuarioExistenteId))
+                    return Result<EmpresaDto>.Falha("Não foi possível localizar o usuário informado.");
+            }
+            else
+            {
+                if (request.VincularAdminExistente)
+                    return Result<EmpresaDto>.Falha("Nenhum usuário encontrado com este e-mail para vincular.");
+
+                if (string.IsNullOrWhiteSpace(request.AdminNome))
+                    return Result<EmpresaDto>.Falha("Informe o nome completo do administrador da empresa.");
+
+                if (string.IsNullOrWhiteSpace(request.AdminSenha) || request.AdminSenha.Length < 6)
+                    return Result<EmpresaDto>.Falha("Informe uma senha inicial de pelo menos 6 caracteres para o administrador.");
+
+                criarNovoAdmin = true;
+            }
+        }
+
         var empresa = new Empresa
         {
             RazaoSocial = request.RazaoSocial,
@@ -83,14 +124,45 @@ public class CriarEmpresaCommandHandler : IRequestHandler<CriarEmpresaCommand, R
         _context.Empresas.Add(empresa);
         await _context.SaveChangesAsync(cancellationToken);
 
-        // Vincular o usuário criador à empresa
-        if (_currentUser.UsuarioId != null)
+        if (criarNovoAdmin)
         {
-            _context.UsuarioEmpresas.Add(new UsuarioEmpresa
+            var (sucesso, novoUsuarioId, erros) = await _identityService.CriarUsuarioAsync(
+                request.AdminEmail!.Trim(),
+                request.AdminSenha!,
+                request.AdminNome!.Trim());
+
+            if (!sucesso || string.IsNullOrWhiteSpace(novoUsuarioId))
             {
-                UsuarioId = _currentUser.UsuarioId,
-                EmpresaId = empresa.Id
-            });
+                _context.Empresas.Remove(empresa);
+                await _context.SaveChangesAsync(cancellationToken);
+                return Result<EmpresaDto>.Falha(erros.Length > 0 ? erros : new[] { "Erro ao criar usuário administrador." });
+            }
+
+            await _identityService.AdicionarAoPapelAsync(novoUsuarioId, "Administrador");
+            adminUsuarioExistenteId = novoUsuarioId;
+        }
+        else if (!string.IsNullOrWhiteSpace(adminUsuarioExistenteId))
+        {
+            await _identityService.AdicionarAoPapelAsync(adminUsuarioExistenteId, "Administrador");
+        }
+
+        // Vincular o usuário criador e o administrador da empresa
+        var idsParaVincular = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(_currentUser.UsuarioId))
+            idsParaVincular.Add(_currentUser.UsuarioId);
+        if (!string.IsNullOrWhiteSpace(adminUsuarioExistenteId))
+            idsParaVincular.Add(adminUsuarioExistenteId);
+
+        if (idsParaVincular.Count > 0)
+        {
+            foreach (var uid in idsParaVincular)
+            {
+                _context.UsuarioEmpresas.Add(new UsuarioEmpresa
+                {
+                    UsuarioId = uid,
+                    EmpresaId = empresa.Id
+                });
+            }
             await _context.SaveChangesAsync(cancellationToken);
         }
 

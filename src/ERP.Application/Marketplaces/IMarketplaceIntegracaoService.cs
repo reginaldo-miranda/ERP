@@ -1,5 +1,6 @@
 using ERP.Application.Marketplaces.DTOs;
 using ERP.Domain.Core.Entities.Marketplaces;
+using ERP.Domain.Core.Enums;
 
 namespace ERP.Application.Marketplaces;
 
@@ -36,4 +37,7 @@ public interface IMarketplaceIntegracaoService
     Task<EnviarNotaFiscalResultDto> EnviarNotaFiscalPedidoAsync(int empresaId, int notaFiscalId, bool forcarReenvio = false, CancellationToken ct = default);
     Task<EnviarNotaFiscalResultDto> EnviarNotaFiscalPorPedidoMarketplaceAsync(int empresaId, string connectionId, string externalOrderId, bool forcarReenvio = false, CancellationToken ct = default);
     Task<bool> CancelarPedidoMarketplaceNoErpAsync(int empresaId, int pedidoVendaId, string motivo, CancellationToken ct = default);
+    Task AtualizarStatusExpedicaoLoteAsync(int empresaId, IReadOnlyList<int> pedidoVendaIds, StatusExpedicaoMarketplace novoStatus, CancellationToken ct = default);
+    Task RegistrarImpressaoPickingAsync(int empresaId, IReadOnlyList<int> pedidoVendaIds, CancellationToken ct = default);
+    Task RegistrarImpressaoDanfeAsync(int empresaId, IReadOnlyList<int> pedidoVendaIds, CancellationToken ct = default);
 }

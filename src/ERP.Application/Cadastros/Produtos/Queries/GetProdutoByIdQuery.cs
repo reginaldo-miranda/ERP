@@ -70,6 +70,7 @@ public class GetProdutoByIdQueryHandler : IRequestHandler<GetProdutoByIdQuery, R
             AlturaCm = p.AlturaCm,
             LarguraCm = p.LarguraCm,
             ComprimentoCm = p.ComprimentoCm,
+            LocalizacaoEstoque = p.LocalizacaoEstoque,
             Ativo = p.Ativo,
             Fornecedores = fornecedores
         });

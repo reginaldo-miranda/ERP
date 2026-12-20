@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ERP.Application.Cadastros.Produtos.Commands;
 
-public record UpdateProdutoCommand(int Id, string? Codigo, string Nome, string? Descricao, int? CategoriaId, int? UnidadeMedidaId, decimal PrecoVenda, decimal PrecoCusto, decimal EstoqueMinimo, bool ControlaLote, bool ControlaSerie, string? Ncm, string? Cest, string? Cfop, string? CodigoBarras, bool Ativo, string? ImagemUrl = null, string? Marca = null, int? PesoGramas = null, int? AlturaCm = null, int? LarguraCm = null, int? ComprimentoCm = null) : IRequest<Result>;
+public record UpdateProdutoCommand(int Id, string? Codigo, string Nome, string? Descricao, int? CategoriaId, int? UnidadeMedidaId, decimal PrecoVenda, decimal PrecoCusto, decimal EstoqueMinimo, bool ControlaLote, bool ControlaSerie, string? Ncm, string? Cest, string? Cfop, string? CodigoBarras, bool Ativo, string? ImagemUrl = null, string? Marca = null, int? PesoGramas = null, int? AlturaCm = null, int? LarguraCm = null, int? ComprimentoCm = null, string? LocalizacaoEstoque = null) : IRequest<Result>;
 
 public class UpdateProdutoCommandValidator : AbstractValidator<UpdateProdutoCommand>
 {
@@ -19,6 +19,7 @@ public class UpdateProdutoCommandValidator : AbstractValidator<UpdateProdutoComm
         RuleFor(x => x.AlturaCm).GreaterThanOrEqualTo(0).When(x => x.AlturaCm.HasValue);
         RuleFor(x => x.LarguraCm).GreaterThanOrEqualTo(0).When(x => x.LarguraCm.HasValue);
         RuleFor(x => x.ComprimentoCm).GreaterThanOrEqualTo(0).When(x => x.ComprimentoCm.HasValue);
+        RuleFor(x => x.LocalizacaoEstoque).MaximumLength(100).When(x => !string.IsNullOrWhiteSpace(x.LocalizacaoEstoque));
     }
 }
 
@@ -47,6 +48,7 @@ public class UpdateProdutoCommandHandler : IRequestHandler<UpdateProdutoCommand,
         p.AlturaCm = request.AlturaCm;
         p.LarguraCm = request.LarguraCm;
         p.ComprimentoCm = request.ComprimentoCm;
+        p.LocalizacaoEstoque = string.IsNullOrWhiteSpace(request.LocalizacaoEstoque) ? null : request.LocalizacaoEstoque.Trim();
         p.Ativo = request.Ativo;
         await _context.SaveChangesAsync(cancellationToken);
         return Result.Ok();

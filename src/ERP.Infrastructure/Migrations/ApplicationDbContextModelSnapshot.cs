@@ -443,6 +443,10 @@ namespace ERP.Infrastructure.Migrations
                     b.Property<int?>("LarguraCm")
                         .HasColumnType("integer");
 
+                    b.Property<string>("LocalizacaoEstoque")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<string>("Marca")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -4491,7 +4495,13 @@ namespace ERP.Infrastructure.Migrations
                     b.Property<string>("CriadoPor")
                         .HasColumnType("text");
 
+                    b.Property<DateTime?>("DanfeImpressaEm")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime?>("DataEnvioRastreio")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DespachadoEm")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("EmpresaId")
@@ -4526,12 +4536,20 @@ namespace ERP.Infrastructure.Migrations
                     b.Property<int>("PedidoVendaId")
                         .HasColumnType("integer");
 
+                    b.Property<DateTime?>("PickingImpressoEm")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool>("PossuiItensSemVinculo")
                         .HasColumnType("boolean");
 
                     b.Property<string>("StatusCanal")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<int>("StatusExpedicao")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
 
                     b.Property<string>("Transportadora")
                         .HasMaxLength(120)
@@ -4548,6 +4566,8 @@ namespace ERP.Infrastructure.Migrations
                     b.HasIndex("PedidoVendaId");
 
                     b.HasIndex("EmpresaId", "PedidoVendaId");
+
+                    b.HasIndex("EmpresaId", "StatusExpedicao");
 
                     b.HasIndex("EmpresaId", "ConnectionId", "ExternalOrderId")
                         .IsUnique();
