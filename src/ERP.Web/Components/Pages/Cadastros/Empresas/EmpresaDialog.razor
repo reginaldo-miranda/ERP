@@ -2,6 +2,8 @@
 @using ERP.Application.Empresas.Commands.AtualizarEmpresa
 @using ERP.Application.Empresas.Commands.CriarEmpresa
 @using ERP.Application.Empresas.DTOs
+@using ERP.Application.Usuarios.DTOs
+@using ERP.Application.Usuarios.Queries.GetUsuarios
 @using MediatR
 @inject IMediator Mediator
 @inject ISnackbar Snackbar
@@ -104,39 +106,61 @@
                     </MudGrid>
                 </MudTabPanel>
 
-                @if (!IsEdicao)
-                {
-                    <MudTabPanel Text="Administrador" Icon="@Icons.Material.Filled.AdminPanelSettings">
-                        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
-                            Cadastre o usuário administrador que terá acesso inicial para entrar e gerenciar esta empresa.
-                        </MudAlert>
-                        <MudGrid>
-                            <MudItem xs="12">
-                                <MudSwitch T="bool" @bind-Value="_vincularAdminExistente" Color="Color.Primary"
-                                           Label="Vincular um usuário já existente (em vez de criar um novo)" />
+                <MudTabPanel Text="Administrador" Icon="@Icons.Material.Filled.AdminPanelSettings">
+                    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                        @if (IsEdicao)
+                        {
+                            <span>Crie um novo administrador para esta empresa, vincule um usuário existente ou clique em um usuário vinculado abaixo para redefinir a senha.</span>
+                        }
+                        else
+                        {
+                            <span>Cadastre o usuário administrador que terá acesso inicial para entrar e gerenciar esta empresa.</span>
+                        }
+                    </MudAlert>
+
+                    @if (IsEdicao && _usuariosDaEmpresa.Count > 0)
+                    {
+                        <div class="mb-3">
+                            <MudText Typo="Typo.subtitle2" Class="mb-1">Usuários já vinculados a esta empresa:</MudText>
+                            <div class="d-flex flex-wrap gap-2">
+                                @foreach (var u in _usuariosDaEmpresa)
+                                {
+                                    <MudChip T="string" Color="Color.Primary" Variant="Variant.Outlined"
+                                             Icon="@Icons.Material.Filled.Person"
+                                             OnClick="@(() => SelecionarUsuarioExistente(u))">
+                                        @u.NomeCompleto (@u.Email)
+                                    </MudChip>
+                                }
+                            </div>
+                        </div>
+                    }
+
+                    <MudGrid>
+                        <MudItem xs="12">
+                            <MudSwitch T="bool" @bind-Value="_vincularAdminExistente" Color="Color.Primary"
+                                       Label="Vincular / atualizar usuário já existente (em vez de criar um novo)" />
+                        </MudItem>
+                        @if (!_vincularAdminExistente)
+                        {
+                            <MudItem xs="12" md="6">
+                                <MudTextField @bind-Value="_adminNome"
+                                              Label="@(IsEdicao ? "Nome Completo do Novo Administrador" : "Nome Completo do Administrador *")"
+                                              Variant="Variant.Outlined" />
                             </MudItem>
-                            @if (!_vincularAdminExistente)
-                            {
-                                <MudItem xs="12" md="6">
-                                    <MudTextField @bind-Value="_adminNome" Label="Nome Completo do Administrador *"
-                                                  Variant="Variant.Outlined" />
-                                </MudItem>
-                            }
-                            <MudItem xs="12" md="@(_vincularAdminExistente ? 12 : 6)">
-                                <MudTextField @bind-Value="_adminEmail" Label="E-mail de Acesso *"
-                                              Variant="Variant.Outlined" InputType="InputType.Email" />
-                            </MudItem>
-                            @if (!_vincularAdminExistente)
-                            {
-                                <MudItem xs="12">
-                                    <MudTextField @bind-Value="_adminSenha" Label="Senha Inicial *"
-                                                  Variant="Variant.Outlined" InputType="InputType.Password"
-                                                  HelperText="Mínimo 6 caracteres, contendo letra maiúscula, minúscula, número e símbolo (ex: Admin@123)." />
-                                </MudItem>
-                            }
-                        </MudGrid>
-                    </MudTabPanel>
-                }
+                        }
+                        <MudItem xs="12" md="@(_vincularAdminExistente ? 12 : 6)">
+                            <MudTextField @bind-Value="_adminEmail"
+                                          Label="@(IsEdicao ? "E-mail de Acesso (opcional na edição)" : "E-mail de Acesso *")"
+                                          Variant="Variant.Outlined" InputType="InputType.Email" />
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudTextField @bind-Value="_adminSenha"
+                                          Label="@(_vincularAdminExistente ? "Nova Senha (opcional — deixe em branco para manter)" : (IsEdicao ? "Senha do Novo Administrador" : "Senha Inicial *"))"
+                                          Variant="Variant.Outlined" InputType="InputType.Password"
+                                          HelperText="Mínimo 6 caracteres, contendo letra maiúscula, minúscula, número e símbolo (ex: Admin@123)." />
+                        </MudItem>
+                    </MudGrid>
+                </MudTabPanel>
             </MudTabs>
         </MudForm>
     </DialogContent>
@@ -174,6 +198,7 @@
     private string _adminEmail = string.Empty;
     private string _adminSenha = string.Empty;
     private bool _vincularAdminExistente;
+    private List<UsuarioDetalhesDto> _usuariosDaEmpresa = new();
 
     protected override async Task OnInitializedAsync()
     {
@@ -203,6 +228,11 @@
             };
             _ultimoCnpjConsultado = new string((_model.Cnpj ?? string.Empty).Where(char.IsDigit).ToArray());
             await PreencherIbgeSeVazioAsync();
+
+            var todosUsuarios = await Mediator.Send(new GetUsuariosQuery());
+            _usuariosDaEmpresa = todosUsuarios
+                .Where(u => u.Empresas.Any(e => e.Id == Empresa.Id))
+                .ToList();
         }
         else
         {
@@ -376,7 +406,11 @@
                     _model.Cep,
                     _model.RegimeTributario,
                     _model.MetodoCusteio,
-                    _model.CodigoIbgeMunicipio);
+                    _model.CodigoIbgeMunicipio,
+                    _adminNome,
+                    _adminEmail,
+                    _adminSenha,
+                    _vincularAdminExistente);
 
                 var result = await Mediator.Send(command);
                 if (result.Sucesso)
@@ -445,6 +479,14 @@
         {
             _salvando = false;
         }
+    }
+
+    private void SelecionarUsuarioExistente(UsuarioDetalhesDto u)
+    {
+        _vincularAdminExistente = true;
+        _adminEmail = u.Email;
+        _adminNome = u.NomeCompleto;
+        _adminSenha = string.Empty;
     }
 
     private void Cancelar() => MudDialog.Cancel();
